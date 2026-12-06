@@ -1117,20 +1117,36 @@
             swapped = after = null;
             wrote = mutateConfigQueue(swapStored);
         }
+        // A tile is its slot, not its scene: a moving tile that moves on (Auto
+        // Next, Shuffle) is still the same tile, in the same place.
+        const tileAt = i => filterBackedCells.get(queue[i]) || queue[i];
+        const keyA = tileAt(iB), keyB = tileAt(iA);   // after the swap
+        const inPlace = () => queue.length > Math.max(iA, iB) && tileAt(iB) === keyA && tileAt(iA) === keyB;
+        const WALL_CHANGED = 'The wall has changed since, so Undo left it as it is.';
         showUndo('Tiles swapped.', async () => {
-            const cA = cellFor(idA), cB = cellFor(idB);
-            if (!cA || !cB || queue.indexOf(idA) !== iB || queue.indexOf(idB) !== iA) {
-                return 'The wall has changed since, so Undo left it as it is.';
-            }
+            if (!inPlace()) return WALL_CHANGED;
             if (stored) {
-                const no = await undoStored(wrote, () => after, items => {
+                let undone = null;
+                const flip = items => {
                     const [ka, kb] = swapped;
                     [items[ka], items[kb]] = [items[kb], items[ka]];
                     return items;
+                };
+                const no = await undoStored(wrote, () => after, items => {
+                    if (!swapped) return null;
+                    undone = JSON.stringify(flip(items));
+                    return items;
                 });
                 if (no) return no;
+                if (!inPlace()) {
+                    // The wall changed while Undo was on its way: the stored
+                    // queue goes back to the swap, to match the wall.
+                    if (undone) await mutateConfigQueue(items => JSON.stringify(items) === undone ? flip(items) : null);
+                    return WALL_CHANGED;
+                }
             }
-            if (cellFor(idA) === cA && cellFor(idB) === cB) swapCells(cA, cB);
+            const cA = cellFor(queue[iB]), cB = cellFor(queue[iA]);
+            if (cA && cB) swapCells(cA, cB);
             return 'Swapped back.';
         });
     }
@@ -3471,7 +3487,9 @@
         const ids = queue.filter(id => movable(id) && !advancing.has(id));
         if (!ids.length) return;
         ids.forEach(id => advancing.add(id));
-        const storedBefore = JSON.stringify(getQueue());
+        // The stored queue as it was, read from config (the cache can be
+        // behind it): Undo checks it hasn't changed since.
+        const storedBefore = fetchConfigQueue().then(items => JSON.stringify(items), () => null);
         const marks = [];   // list slots' places, given back on Undo
         try {
             const groups = new Map();
@@ -3522,9 +3540,11 @@
     // shuffled ones, and gives list slots their places back. Not if the
     // stored queue has changed since (the wall is a different one).
     async function unshuffle(applied, marks, storedBefore) {
+        const before = await storedBefore;
         let items;
         try { items = await fetchConfigQueue(); } catch { return UNDO_FAILED; }
-        if (JSON.stringify(items) !== storedBefore) return UNDO_CHANGED;
+        if (before === null) return UNDO_FAILED;
+        if (JSON.stringify(items) !== before) return UNDO_CHANGED;
         const back = [];
         for (const [oldId, newId] of applied) {
             const i = queue.indexOf(newId);
