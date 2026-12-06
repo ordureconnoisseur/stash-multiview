@@ -1706,8 +1706,24 @@
                 noFile: !file,
             };
         } catch {
-            if (!scenes[key]) scenes[key] = { id: key, image: true, title: imageId, src: fallbackSrc };
+            // Nothing cached: whether it is a video or a GIF is unknown, so
+            // its tile guesses and asks again (see buildImageCell).
         }
+    }
+
+    // A clip tile built without its lookup asks again, a few times, and
+    // fills in its title and O count. Its media found its own way.
+    function retryImageMeta(key, cell, tries = 0) {
+        setTimeout(async () => {
+            if (!cell.isConnected || scenes[key]) return;
+            await fetchImageMeta(key);
+            const meta = scenes[key];
+            if (!meta) { if (tries < 4) retryImageMeta(key, cell, tries + 1); return; }
+            const titleEl = cell.querySelector('.mv-cell-title');
+            if (titleEl && meta.title) titleEl.textContent = meta.title;
+            const count = cell.querySelector('.mv-o-btn span');
+            if (count) count.textContent = meta.oCount ?? 0;
+        }, 3000 * (tries + 1));
     }
 
     async function incrementO(id) {
@@ -3025,11 +3041,15 @@
     // few seconds that repeat, and Stash keeps no plays for images. A still
     // image shows as it is.
     function buildImageCell(cell, key) {
+        const known = !!scenes[key];
         const meta = scenes[key] || {};
         cell.classList.add('mv-cell--image');
+        // Its lookup failed (Stash busy or away): try it as a video, which
+        // most clips are, and show it as an image if it won't play.
+        const asVideo = known ? meta.asVideo : true;
 
         let media;
-        if (meta.asVideo) {
+        if (asVideo) {
             media = document.createElement('video');
             media.muted = true;
             media.loop = true;
@@ -3043,12 +3063,7 @@
                 try { media.pause(); media.removeAttribute('src'); media.load(); } catch {}
             };
         } else {
-            media = document.createElement('img');
-            media.className = 'mv-cell-img';
-            media.alt = '';
-            media.draggable = false;
-            media.decoding = 'async';
-            media.addEventListener('load', detectAndApplyOrientation, { once: true });
+            media = makeImageMedia();
         }
 
         const overlay = document.createElement('div');
@@ -3083,7 +3098,8 @@
         overlay.append(titleEl);
 
         // A video clip can pause; a GIF can't.
-        if (meta.asVideo) {
+        let centerControls = null;
+        if (asVideo) {
             const playPauseBtn = document.createElement('button');
             playPauseBtn.className = 'mv-cell-playpause';
             playPauseBtn.innerHTML = ICON_PAUSE;
@@ -3094,7 +3110,7 @@
             });
             media.addEventListener('pause', () => { playPauseBtn.innerHTML = ICON_PLAY; playPauseBtn.title = 'Play'; });
             media.addEventListener('play', () => { playPauseBtn.innerHTML = ICON_PAUSE; playPauseBtn.title = 'Pause'; });
-            const centerControls = document.createElement('div');
+            centerControls = document.createElement('div');
             centerControls.className = 'mv-cell-center-controls';
             centerControls.append(playPauseBtn);
             overlay.append(centerControls);
@@ -3102,7 +3118,30 @@
         overlay.append(controls);
 
         cell.append(media, overlay);
-        media.src = meta.src || `/image/${encodeURIComponent(imageIdOf(key))}/image`;
+        const src = meta.src || `/image/${encodeURIComponent(imageIdOf(key))}/image`;
+        if (!known) {
+            media.addEventListener('error', () => {
+                if (!media.isConnected) return;
+                media._mvCleanup?.();
+                const img = makeImageMedia();
+                img.src = src;
+                media.replaceWith(img);
+                centerControls?.remove();
+                refreshPlayPauseAllBtn();
+            }, { once: true });
+            retryImageMeta(key, cell);
+        }
+        media.src = src;
+    }
+
+    function makeImageMedia() {
+        const img = document.createElement('img');
+        img.className = 'mv-cell-img';
+        img.alt = '';
+        img.draggable = false;
+        img.decoding = 'async';
+        img.addEventListener('load', detectAndApplyOrientation, { once: true });
+        return img;
     }
 
     function render() {
