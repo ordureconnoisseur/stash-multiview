@@ -78,7 +78,7 @@ The queue is shared across tabs — changes on one tab are immediately reflected
 
 | Control | Action |
 |---|---|
-| Click a cell | Play / pause that scene |
+| Play button (middle of a cell) | Play / pause that scene |
 | Middle-click a cell | Mute / unmute that scene |
 | Drag a cell onto another | Swap the two (see [Rearranging Cells](#rearranging-cells)) |
 | Scroll wheel over a cell | Skip by the seek step, 5 seconds by default (enable **Scroll-Wheel Seek** in Settings first) |
