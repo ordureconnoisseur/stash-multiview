@@ -630,8 +630,14 @@
     // Like resolveQueue but reuses currently-playing IDs for existing filter slots
     // so adding a scene from Stash doesn't interrupt videos already playing.
     async function resolveQueuePreserving(rawQueue) {
+        // The pools go in wall order, so the n-th slot with a filter keeps
+        // the n-th tile showing it, and render(), which never moves a tile,
+        // agrees with `queue`. filterBackedCells' own order drifts: a tile
+        // that moves on goes to its end, and a swap leaves it alone.
         const available = new Map();
-        for (const [id, item] of filterBackedCells) {
+        for (const id of new Set(queue)) {
+            const item = filterBackedCells.get(id);
+            if (!item) continue;
             const key = JSON.stringify(item.filter || {});
             if (!available.has(key)) available.set(key, []);
             available.get(key).push(id);
@@ -718,6 +724,7 @@
     let swapDrag = null;   // { source, x, y, active, target }
 
     function startSwapDrag(e) {
+        if (swapDrag) endSwapDrag(false);   // its mouseup never came
         if (e.button !== 0 || e.target.closest(SWAP_EXCLUDE)) return;
         const source = e.target.closest('#mv-grid > .mv-cell');
         if (!source || queue.length < 2) return;
@@ -727,6 +734,9 @@
     function moveSwapDrag(e) {
         const d = swapDrag;
         if (!d) return;
+        // The button is up, so the mouseup went somewhere else (a native
+        // drag, a release outside the page): the drag is over.
+        if ((e.buttons & 1) === 0) { endSwapDrag(false); return; }
         if (!d.active) {
             if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < SWAP_DRAG_PX) return;
             if (!d.source.isConnected) { swapDrag = null; return; }
@@ -789,9 +799,13 @@
         grid.replaceChild(mark, cellA);
         grid.replaceChild(cellA, cellB);
         grid.replaceChild(cellB, mark);
-        const raw = swapStored(getQueue());
-        if (raw) saveQueue(raw);
-        mutateConfigQueue(swapStored);
+        // Two tiles of one filter have identical slots: the stored queue
+        // stays as it is, and `queue` alone keeps their order.
+        if (!sameFilter(a.filterItem, b.filterItem)) {
+            const raw = swapStored(getQueue());
+            if (raw) saveQueue(raw);
+            mutateConfigQueue(swapStored);
+        }
         detectAndApplyOrientation();
     }
 
@@ -1403,6 +1417,15 @@
             flushAllTrackers();
             playerSettings.countPlays = cpToggle.checked;
             savePlayerSettings();
+            // A tile that started while it was off had its play skipped,
+            // and one that goes on playing (or loops) fires no new `play`.
+            if (playerSettings.countPlays) {
+                for (const tracker of playTrackers.values()) {
+                    if (tracker.sessionStart == null || tracker.addPlaySent) continue;
+                    tracker.addPlaySent = true;
+                    sceneAddPlay(tracker.sceneId);
+                }
+            }
         });
         cpRow.append(cpText, cpToggle);
 
@@ -1813,8 +1836,24 @@
                 noFile: !file,
             };
         } catch {
-            if (!scenes[key]) scenes[key] = { id: key, image: true, title: imageId, src: fallbackSrc };
+            // Nothing cached: whether it is a video or a GIF is unknown, so
+            // its tile guesses and asks again (see buildImageCell).
         }
+    }
+
+    // A clip tile built without its lookup asks again, a few times, and
+    // fills in its title and O count. Its media found its own way.
+    function retryImageMeta(key, cell, tries = 0) {
+        setTimeout(async () => {
+            if (!cell.isConnected || scenes[key]) return;
+            await fetchImageMeta(key);
+            const meta = scenes[key];
+            if (!meta) { if (tries < 4) retryImageMeta(key, cell, tries + 1); return; }
+            const titleEl = cell.querySelector('.mv-cell-title');
+            if (titleEl && meta.title) titleEl.textContent = meta.title;
+            const count = cell.querySelector('.mv-o-btn span');
+            if (count) count.textContent = meta.oCount ?? 0;
+        }, 3000 * (tries + 1));
     }
 
     async function incrementO(id) {
@@ -3511,11 +3550,15 @@
     // few seconds that repeat, and Stash keeps no plays for images. A still
     // image shows as it is.
     function buildImageCell(cell, key) {
+        const known = !!scenes[key];
         const meta = scenes[key] || {};
         cell.classList.add('mv-cell--image');
+        // Its lookup failed (Stash busy or away): try it as a video, which
+        // most clips are, and show it as an image if it won't play.
+        const asVideo = known ? meta.asVideo : true;
 
         let media;
-        if (meta.asVideo) {
+        if (asVideo) {
             media = document.createElement('video');
             media.muted = true;
             media.loop = true;
@@ -3529,12 +3572,7 @@
                 try { media.pause(); media.removeAttribute('src'); media.load(); } catch {}
             };
         } else {
-            media = document.createElement('img');
-            media.className = 'mv-cell-img';
-            media.alt = '';
-            media.draggable = false;
-            media.decoding = 'async';
-            media.addEventListener('load', detectAndApplyOrientation, { once: true });
+            media = makeImageMedia();
         }
 
         const overlay = document.createElement('div');
@@ -3569,7 +3607,8 @@
         overlay.append(titleEl);
 
         // A video clip can pause; a GIF can't.
-        if (meta.asVideo) {
+        let centerControls = null;
+        if (asVideo) {
             const playPauseBtn = document.createElement('button');
             playPauseBtn.className = 'mv-cell-playpause';
             playPauseBtn.innerHTML = ICON_PAUSE;
@@ -3580,7 +3619,7 @@
             });
             media.addEventListener('pause', () => { playPauseBtn.innerHTML = ICON_PLAY; playPauseBtn.title = 'Play'; });
             media.addEventListener('play', () => { playPauseBtn.innerHTML = ICON_PAUSE; playPauseBtn.title = 'Pause'; });
-            const centerControls = document.createElement('div');
+            centerControls = document.createElement('div');
             centerControls.className = 'mv-cell-center-controls';
             centerControls.append(playPauseBtn);
             overlay.append(centerControls);
@@ -3588,7 +3627,30 @@
         overlay.append(controls);
 
         cell.append(media, overlay);
-        media.src = meta.src || `/image/${encodeURIComponent(imageIdOf(key))}/image`;
+        const src = meta.src || `/image/${encodeURIComponent(imageIdOf(key))}/image`;
+        if (!known) {
+            media.addEventListener('error', () => {
+                if (!media.isConnected) return;
+                media._mvCleanup?.();
+                const img = makeImageMedia();
+                img.src = src;
+                media.replaceWith(img);
+                centerControls?.remove();
+                refreshPlayPauseAllBtn();
+            }, { once: true });
+            retryImageMeta(key, cell);
+        }
+        media.src = src;
+    }
+
+    function makeImageMedia() {
+        const img = document.createElement('img');
+        img.className = 'mv-cell-img';
+        img.alt = '';
+        img.draggable = false;
+        img.decoding = 'async';
+        img.addEventListener('load', detectAndApplyOrientation, { once: true });
+        return img;
     }
 
     function render() {
@@ -4665,7 +4727,7 @@
             // Let modified chords (Ctrl/Cmd/Alt) and typing in fields pass through,
             // and stand down while a rebind capture is grabbing the next key.
             if (keybindCaptureActive) return;
-            if (swapDrag && e.key === 'Escape') { endSwapDrag(false); return; }
+            if (swapDrag?.active && e.key === 'Escape') { endSwapDrag(false); return; }
             if (e.key === 'Escape' && document.getElementById('mv-cell-menu')) { closeCellMenu(); return; }
             const tag = e.target.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
