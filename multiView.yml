@@ -1,5 +1,5 @@
 name: Stash Multiview
-description: Queue scenes and live search filters, watch up to 16 simultaneously. Filter slots auto-cycle through matching scenes.
+description: Queue scenes and live search filters, watch up to 16 simultaneously. Moving tiles go on through the scenes a search matches.
 version: 3.16.0
 url: https://github.com/ordureconnoisseur/stash-multiview
 ui:
