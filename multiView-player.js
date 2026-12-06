@@ -2937,7 +2937,7 @@
         const note = document.createElement('div');
         note.className = 'mv-cm-note';
         const sayRoom = () => {
-            note.textContent = queue.length >= MAX_TILES ? 'The wall is full, so it takes this tile\'s place.' : 'Adds a tile after this one.';
+            note.textContent = getQueue().length >= MAX_TILES ? 'The wall is full, so it takes this tile\'s place.' : 'Adds a tile after this one.';
             note.classList.remove('is-error');
         };
         sayRoom();
@@ -2997,10 +2997,12 @@
         const [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]), { strict: true });
         if (!pick) return `No scenes of ${entity.name} that aren't on the wall already.`;
         const idx = queue.indexOf(id);
-        if (idx < 0 || queue.includes(pick)) return null;
+        if (idx < 0 || queue.includes(pick)) return 'The wall changed meanwhile. Try again.';
         const ref = slotRefOf(id);
         const slot = () => ({ type: 'filter', filter: { ...filter } });
-        const full = queue.length >= MAX_TILES;
+        // Full by the stored queue, not the tiles: a filter slot that found
+        // nothing has no tile but still takes one of the 16 places.
+        const full = getQueue().length >= MAX_TILES;
         // The same change to the local cache and, read-modify-write, to config.
         const change = items => {
             const k = slotIndexFor(items, ref.id, ref.filterItem, ref.rank);
@@ -3014,7 +3016,8 @@
             return items;
         };
         const raw = change(getQueue());
-        if (raw) saveQueue(raw);
+        if (!raw) return 'The wall changed meanwhile. Try again.';
+        saveQueue(raw);
         mutateConfigQueue(change);
         if (full) {
             // As when a tile moves on: the new scene keeps this one's sound.
@@ -4432,6 +4435,14 @@
         return p && t ? `${p} tagged ${t}` : (p || t || '');
     }
 
+    // Places a roll has (16 in all): after every entry for Add, after the
+    // pinned scenes and clips for Replace. Counted in the stored queue, not
+    // the tiles: an entry that found nothing has no tile but keeps a place.
+    function rouletteRoom(adding) {
+        const stored = getQueue();
+        return Math.max(0, MAX_TILES - (adding ? stored.length : stored.filter(it => fixedKeyOf(it) !== null).length));
+    }
+
     // mode 'replace' (default): the roll takes the place of every tile that
     // moves on (filter, roulette and list tiles); pinned scenes and image
     // clips stay. mode 'add': up to `count` more, as room allows (16 in all).
@@ -4442,7 +4453,7 @@
         const filter = rouletteFilter(want);
         const item = { type: 'filter', filter };
         const pinned = queue.filter(id => !filterBackedCells.has(id));
-        const n = Math.min(count, MAX_TILES - (adding ? queue.length : pinned.length));
+        const n = Math.min(count, rouletteRoom(adding));
         if (n <= 0) return 'The wall is full (16). Remove a tile to add more.';
         const ids = await resolveFilterScenes(item, n, new Set(adding ? queue : pinned), { strict: true });
         if (!ids.length) {
@@ -4557,7 +4568,7 @@
             // Cap the slider at the room there is: 16 in all, less what
             // stays (everything for Add; pinned scenes and clips for Replace).
             const pinned = queue.filter(id => !filterBackedCells.has(id)).length;
-            const spare = Math.max(0, MAX_TILES - (m === 'add' ? queue.length : pinned));
+            const spare = rouletteRoom(m === 'add');
             slider.max = Math.max(1, spare);
             slider.disabled = rollBtn.disabled = spare <= 0;
             if (parseInt(slider.value) > spare) slider.value = String(Math.max(1, spare));
