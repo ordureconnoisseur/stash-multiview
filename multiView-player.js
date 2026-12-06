@@ -257,16 +257,18 @@
     // Read-modify-write the live config queue (one pass: read fresh, apply
     // mutator, write — so a concurrent add elsewhere is preserved). Also
     // mirrors the result into the local cache.
+    // Returns 'written', 'skipped' (the mutator returned null) or 'failed'.
     async function mutateConfigQueue(mutator) {
         pendingConfigWrites++;
         try {
             let items;
             try { items = await fetchConfigQueue(); }
-            catch { return; }
+            catch { return 'failed'; }
             const next = mutator(items.slice());
-            if (next === null) { saveQueue(items); return; }
-            try { await writeConfigQueue(next); } catch { return; }
+            if (next === null) { saveQueue(items); return 'skipped'; }
+            try { await writeConfigQueue(next); } catch { return 'failed'; }
             saveQueue(next);
+            return 'written';
         } finally { pendingConfigWrites--; }
     }
 
@@ -883,6 +885,73 @@
         return filterName(f, false) || 'Filter';
     }
 
+    // ── Undo ────────────────────────────────────────────────────────────
+    // After a tile is removed, a swap, a roll, Shuffle or O All, a note at
+    // the bottom offers Undo for a few seconds. One note at a time: a new
+    // action takes its place. `undo` does the undoing and returns what to
+    // say after. A change to the stored queue is undone read-modify-write,
+    // and only while the queue is still the one the action wrote: changed
+    // since (in another tab, the app, Stash), it is left as it is.
+    const UNDO_MS = 6000;
+    const UNDO_CHANGED = 'The queue has changed since, so Undo left it as it is.';
+    const UNDO_FAILED = 'Stash did not answer, so nothing was undone.';
+    let undoTimer = 0;
+
+    function closeUndo() {
+        clearTimeout(undoTimer);
+        document.getElementById('mv-undo-note')?.remove();
+    }
+
+    function showUndo(text, undo) {
+        closeUndo();
+        const note = document.createElement('div');
+        note.id = 'mv-undo-note';
+        note.setAttribute('role', 'status');
+        const msg = document.createElement('span');
+        msg.className = 'mv-undo-text';
+        msg.textContent = text;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mv-undo-btn';
+        btn.textContent = 'Undo';
+        btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            clearTimeout(undoTimer);
+            let said;
+            try { said = await undo(); } catch { said = UNDO_FAILED; }
+            if (!note.isConnected) return;   // another action's note took its place
+            msg.textContent = said;
+            btn.remove();
+            undoTimer = setTimeout(closeUndo, 3000);
+        });
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'mv-undo-close';
+        close.title = 'Close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '\u00d7';
+        close.addEventListener('click', closeUndo);
+        // The pointer on it holds it, so it can't go while you reach for Undo.
+        note.addEventListener('mouseenter', () => clearTimeout(undoTimer));
+        note.addEventListener('mouseleave', () => {
+            if (btn.isConnected && !btn.disabled) undoTimer = setTimeout(closeUndo, UNDO_MS / 2);
+        });
+        note.append(msg, btn, close);
+        document.body.appendChild(note);
+        undoTimer = setTimeout(closeUndo, UNDO_MS);
+    }
+
+    // Undo's own write: `restore(items)` goes in only while the stored queue
+    // is `after` (JSON), the queue the action wrote. `wrote` is the action's
+    // write, which may still be on its way.
+    async function undoStored(wrote, getAfter, restore) {
+        const st = await wrote;
+        if (st !== 'written') return st === 'failed' ? UNDO_FAILED : UNDO_CHANGED;
+        const after = getAfter();
+        const res = await mutateConfigQueue(items => JSON.stringify(items) === after ? restore(items) : null);
+        return res === 'written' ? null : res === 'failed' ? UNDO_FAILED : UNDO_CHANGED;
+    }
+
     function removeScene(id) {
         id = String(id);
         const idx = queue.indexOf(id);
@@ -891,16 +960,21 @@
         const rank = filterItem
             ? queue.slice(0, idx).filter(q => sameFilter(filterBackedCells.get(q), filterItem)).length
             : 0;
+        const hadSound = unmutedIds.has(id);
+        const playedTo = cellFor(id)?.querySelector(':scope > video')?.currentTime || 0;
         queue.splice(idx, 1);
         const raw = getQueue();
         const r = slotIndexFor(raw, id, filterItem, rank);
         if (r >= 0) { raw.splice(r, 1); saveQueue(raw); }
         // Persist the removal to config (RMW) so other clients see it,
         // locating the slot the same way in the live config.
-        mutateConfigQueue(items => {
+        let removed = null, after = null;
+        const wrote = mutateConfigQueue(items => {
             const k = slotIndexFor(items, id, filterItem, rank);
             if (k < 0) return null;
+            removed = { at: k, entry: items[k] };
             items.splice(k, 1);
+            after = JSON.stringify(items);
             return items;
         });
         unmutedIds.delete(String(id));
@@ -909,6 +983,22 @@
         seekBases.delete(id);
         clearResumeTime(id);
         render();
+        showUndo('Tile removed.', async () => {
+            const no = await undoStored(wrote, () => after, items => {
+                items.splice(removed.at, 0, removed.entry);
+                return items;
+            });
+            if (no) return no;
+            // The same scene back in its place, from where it was.
+            if (queue.includes(id)) { resyncFromCache(); return 'The tile is back.'; }
+            queue.splice(Math.min(idx, queue.length), 0, id);
+            if (filterItem) filterBackedCells.set(id, filterItem);
+            if (hadSound) unmutedIds.add(id);
+            setResumeTime(id, playedTo);
+            await loadSceneMeta([id]);
+            render();
+            return 'The tile is back.';
+        });
     }
 
     // ── Swap by dragging ────────────────────────────────────────────────
@@ -981,28 +1071,56 @@
         if (iA < 0 || iB < 0 || iA === iB) return;
         // Both stored slots are found before anything moves.
         const a = slotRefOf(idA), b = slotRefOf(idB);
+        let swapped = null, after = null;   // where config's slots were, and what it became
         const swapStored = items => {
             const ka = slotIndexFor(items, a.id, a.filterItem, a.rank);
             const kb = slotIndexFor(items, b.id, b.filterItem, b.rank);
             if (ka < 0 || kb < 0 || ka === kb) return null;
             [items[ka], items[kb]] = [items[kb], items[ka]];
+            swapped = [ka, kb];
+            after = JSON.stringify(items);
             return items;
         };
-        queue[iA] = idB;
-        queue[iB] = idA;
-        // The tiles move rather than being rebuilt, so they keep playing.
+        swapCells(cellA, cellB);
+        // Two tiles of one filter have identical slots: the stored queue
+        // stays as it is, and `queue` alone keeps their order.
+        const stored = !sameFilter(a.filterItem, b.filterItem);
+        let wrote = null;
+        if (stored) {
+            const raw = swapStored(getQueue());
+            if (raw) saveQueue(raw);
+            swapped = after = null;
+            wrote = mutateConfigQueue(swapStored);
+        }
+        showUndo('Tiles swapped.', async () => {
+            const cA = cellFor(idA), cB = cellFor(idB);
+            if (!cA || !cB || queue.indexOf(idA) !== iB || queue.indexOf(idB) !== iA) {
+                return 'The wall has changed since, so Undo left it as it is.';
+            }
+            if (stored) {
+                const no = await undoStored(wrote, () => after, items => {
+                    const [ka, kb] = swapped;
+                    [items[ka], items[kb]] = [items[kb], items[ka]];
+                    return items;
+                });
+                if (no) return no;
+            }
+            if (cellFor(idA) === cA && cellFor(idB) === cB) swapCells(cA, cB);
+            return 'Swapped back.';
+        });
+    }
+
+    // Two tiles change places on the wall and in `queue`. They move rather
+    // than being rebuilt, so they keep playing.
+    function swapCells(cellA, cellB) {
+        const iA = queue.indexOf(cellA.dataset.sceneId), iB = queue.indexOf(cellB.dataset.sceneId);
+        if (iA < 0 || iB < 0) return;
+        [queue[iA], queue[iB]] = [queue[iB], queue[iA]];
         const grid = cellA.parentNode;
         const mark = document.createComment('');
         grid.replaceChild(mark, cellA);
         grid.replaceChild(cellA, cellB);
         grid.replaceChild(cellB, mark);
-        // Two tiles of one filter have identical slots: the stored queue
-        // stays as it is, and `queue` alone keeps their order.
-        if (!sameFilter(a.filterItem, b.filterItem)) {
-            const raw = swapStored(getQueue());
-            if (raw) saveQueue(raw);
-            mutateConfigQueue(swapStored);
-        }
         detectAndApplyOrientation();
     }
 
@@ -2073,8 +2191,50 @@
         } catch {}
     }
 
+    // O All. A scene's O goes in at a time of our own (to the second), so
+    // Undo takes back exactly that one with sceneDeleteO, not just the
+    // latest. A clip's O is a plain count: Undo takes one off.
     async function incrementAllO() {
-        await Promise.all(queue.map(incrementO));
+        const at = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+        const ids = queue.filter(id => !scenes[id]?.noFile);
+        const ok = await Promise.all(ids.map(id => changeO(id, at, 1)));
+        const done = ids.filter((id, i) => ok[i]);
+        if (!done.length) return;
+        const clips = done.filter(isImageKey).length, sceneCount = done.length - clips;
+        const what = [
+            sceneCount ? `${sceneCount} scene${sceneCount === 1 ? '' : 's'}` : '',
+            clips ? `${clips} clip${clips === 1 ? '' : 's'}` : '',
+        ].filter(Boolean).join(' and ');
+        showUndo(`O counted on ${what}.`, async () => {
+            const back = await Promise.all(done.map(id => changeO(id, at, -1)));
+            const n = back.filter(Boolean).length;
+            return n === done.length ? 'Those Os are taken back.'
+                : n ? `${n} of ${done.length} Os taken back. Stash did not answer for the rest.` : UNDO_FAILED;
+        });
+    }
+
+    // One O on (+1) or off (-1), at time `at`. True when Stash took it.
+    async function changeO(id, at, by) {
+        const image = isImageKey(id);
+        const field = image ? (by > 0 ? 'imageIncrementO' : 'imageDecrementO') : (by > 0 ? 'sceneAddO' : 'sceneDeleteO');
+        const query = image
+            ? `mutation($id: ID!) { ${field}(id: $id) }`
+            : `mutation($id: ID!, $times: [Timestamp!]) { ${field}(id: $id, times: $times) { count } }`;
+        try {
+            const res = await fetch('/graphql', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query, variables: image ? { id: imageIdOf(id) } : { id: String(id), times: [at] } })
+            });
+            const data = await res.json();
+            const value = data?.data?.[field];
+            const count = image ? value : value?.count;
+            if (count == null) return false;
+            if (scenes[id]) scenes[id].oCount = count;
+            const span = cellFor(id)?.querySelector('.mv-o-btn span');
+            if (span) span.textContent = count;
+            return true;
+        } catch { return false; }
     }
 
     // ── Play tracking ───────────────────────────────────────────────────────
@@ -3286,6 +3446,8 @@
         const ids = queue.filter(id => movable(id) && !advancing.has(id));
         if (!ids.length) return;
         ids.forEach(id => advancing.add(id));
+        const storedBefore = JSON.stringify(getQueue());
+        const marks = [];   // list slots' places, given back on Undo
         try {
             const groups = new Map();
             for (const id of ids) {
@@ -3304,10 +3466,12 @@
                     else need.push(id);
                 }
                 if (!need.length) continue;
+                const mark = listMark(item);
                 const picks = await resolveFilterScenes(item, need.length, taken());
+                if (mark) { mark.left = listCursor.get(mark.key); marks.push(mark); }
                 need.forEach((id, i) => { if (picks[i]) moves.set(id, picks[i]); });
             }
-            const done = [];
+            const done = [], applied = [];
             for (const [id, newId] of moves) {
                 const qIdx = queue.indexOf(id);
                 if (qIdx < 0 || queue.includes(newId)) continue;
@@ -3317,13 +3481,44 @@
                 if (unmutedIds.has(id)) { unmutedIds.delete(id); unmutedIds.add(newId); }
                 queue[qIdx] = newId;
                 done.push(newId);
+                applied.push([id, newId]);
             }
             if (!done.length) return;
             await loadSceneMeta(done);
             render();
+            showUndo(`Shuffled ${done.length} tile${done.length === 1 ? '' : 's'}.`, () => unshuffle(applied, marks, storedBefore));
         } finally {
             ids.forEach(id => advancing.delete(id));
         }
+    }
+
+    // Shuffle changes no stored entry, only the scenes moving tiles show:
+    // Undo puts the old scenes back on the tiles that still show the
+    // shuffled ones, and gives list slots their places back. Not if the
+    // stored queue has changed since (the wall is a different one).
+    async function unshuffle(applied, marks, storedBefore) {
+        let items;
+        try { items = await fetchConfigQueue(); } catch { return UNDO_FAILED; }
+        if (JSON.stringify(items) !== storedBefore) return UNDO_CHANGED;
+        const back = [];
+        for (const [oldId, newId] of applied) {
+            const i = queue.indexOf(newId);
+            if (i < 0 || queue.includes(oldId) || advancing.has(newId)) continue;   // moved on since
+            const item = filterBackedCells.get(newId);
+            filterBackedCells.delete(newId);
+            filterBackedCells.set(oldId, item);
+            if (unmutedIds.has(newId)) { unmutedIds.delete(newId); unmutedIds.add(oldId); }
+            queue[i] = oldId;
+            back.push(oldId);
+        }
+        if (!back.length) return 'Those tiles have moved on since, so Undo left them.';
+        // A list goes back to where it was only when all its tiles did: a
+        // shuffled scene still on the wall must not come round again.
+        if (back.length === applied.length) marks.forEach(listRewind);
+        await loadSceneMeta(back);
+        render();
+        return back.length === applied.length ? 'The tiles are back on their scenes.'
+            : `${back.length} of ${applied.length} tiles are back. The others moved on since.`;
     }
 
     function refreshShuffleBtn() {
@@ -4708,23 +4903,43 @@
                 : `No ${unplayed}scenes that aren't on the wall already.`;
         }
         const slot = () => ({ type: 'filter', filter: JSON.parse(JSON.stringify(filter)), roll: true });
+        // The wall and the stored queue as they were, for Undo.
+        const wallBefore = queue.slice(), backedBefore = new Map(filterBackedCells);
+        let before = null, after = null;
+        const keep = change => items => {
+            before = JSON.stringify(items);
+            const next = change(items);
+            after = JSON.stringify(next);
+            return next;
+        };
+        let wrote;
         if (adding) {
             queue = [...queue, ...ids];
             // Matching slots appended to config (RMW), so a reload brings
             // them back and other clients see the change.
-            mutateConfigQueue(items => {
+            wrote = mutateConfigQueue(keep(items => {
                 const room = MAX_TILES - items.length;
                 for (let i = 0; i < Math.min(ids.length, room); i++) items.push(slot());
                 return items;
-            });
+            }));
         } else {
             for (const id of queue) if (filterBackedCells.has(id)) filterBackedCells.delete(id);
             queue = [...pinned, ...ids];
-            mutateConfigQueue(items => [...items.filter(it => fixedKeyOf(it) !== null), ...ids.map(slot)].slice(0, MAX_TILES));
+            wrote = mutateConfigQueue(keep(items => [...items.filter(it => fixedKeyOf(it) !== null), ...ids.map(slot)].slice(0, MAX_TILES)));
         }
         ids.forEach(id => filterBackedCells.set(id, item));
         await loadSceneMeta(ids);
         render();
+        showUndo(`${adding ? 'Added' : 'Rolled'} ${ids.length} tile${ids.length === 1 ? '' : 's'}.`, async () => {
+            const no = await undoStored(wrote, () => after, () => JSON.parse(before));
+            if (no) return no;
+            queue = wallBefore;
+            filterBackedCells.clear();
+            for (const [k, v] of backedBefore) filterBackedCells.set(k, v);
+            await loadSceneMeta(queue);
+            render();
+            return 'The wall is back as it was.';
+        });
         return null;
     }
 

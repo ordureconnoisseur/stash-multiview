@@ -160,6 +160,63 @@ html, body {
 .mv-auto-menu-item:focus-visible { background: #2a2a2a; color: #fff; outline: none; }
 .mv-auto-menu-item[aria-checked="true"] { color: #fff; font-weight: 700; }
 .mv-auto-menu-item[aria-checked="true"]::after { content: "\2713"; }
+/* Undo, for a few seconds after a change to the wall. Above the bottom
+   row's buttons and seek bar, so a second ✕ in a row is never under it. */
+#mv-undo-note {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 52px;
+    width: fit-content;
+    margin: 0 auto;
+    z-index: 300;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: calc(100vw - 24px);
+    padding: 8px 8px 8px 14px;
+    background: var(--mv-chrome-bg);
+    border: 1px solid var(--mv-border);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+    color: #ddd;
+    font-size: 13px;
+    cursor: default;
+}
+.mv-undo-text { min-width: 0; }
+.mv-undo-btn {
+    flex-shrink: 0;
+    padding: 5px 12px;
+    background: var(--mv-accent);
+    border: 0;
+    border-radius: 6px;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.mv-undo-btn:hover { background: var(--mv-accent-hover); }
+.mv-undo-btn:disabled { opacity: 0.6; cursor: default; }
+.mv-undo-close {
+    flex-shrink: 0;
+    padding: 0 4px;
+    background: none;
+    border: 0;
+    color: #888;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+.mv-undo-close:hover { color: #fff; }
+/* Its pointer doesn't hide while the wall is idle. */
+body.mv-idle #mv-undo-note,
+body.mv-idle #mv-undo-note *,
+body.mv-idle #mv-auto-menu,
+body.mv-idle #mv-auto-menu * { cursor: auto !important; }
+body.mv-idle .mv-undo-btn,
+body.mv-idle .mv-undo-close,
+body.mv-idle .mv-auto-menu-item { cursor: pointer !important; }
+
 .mv-auto-menu-hint {
     max-width: 170px;
     padding: 6px 8px 4px;
