@@ -1252,13 +1252,13 @@
     ];
 
     const GRID_ROWS = [
-        { key: 1,  label: '1 video'   },
-        { key: 2,  label: '2 videos'  },
-        { key: 4,  label: '4 videos'  },
-        { key: 6,  label: '6 videos'  },
-        { key: 9,  label: '9 videos'  },
-        { key: 12, label: '12 videos' },
-        { key: 16, label: '16 videos' },
+        { key: 1,  label: '1 tile'   },
+        { key: 2,  label: '2 tiles'  },
+        { key: 4,  label: '4 tiles'  },
+        { key: 6,  label: '6 tiles'  },
+        { key: 9,  label: '9 tiles'  },
+        { key: 12, label: '12 tiles' },
+        { key: 16, label: '16 tiles' },
     ];
 
     const DEFAULT_QUALITY = { 1: 'webm1080', 2: 'webm720', 4: 'webm720', 6: 'webm480', 9: 'webm480', 12: 'webm360', 16: 'webm360' };
@@ -1664,8 +1664,8 @@
         const describeLoops = () => {
             const n = loopCount();
             loopDesc.textContent = n
-                ? `${n} scene${n > 1 ? 's' : ''} loop a set range. Mark them per cell with the loop button or the A/B shortcuts.`
-                : 'No loops set. Mark a range on a cell with the loop button or the A/B shortcuts.';
+                ? `${n} scene${n > 1 ? 's' : ''} loop a set range. Mark them on a tile with the loop button or the A/B shortcuts.`
+                : 'No loops set. Mark a range on a tile with the loop button or the A/B shortcuts.';
         };
         describeLoops();
         loopText.append(loopLbl, loopDesc);
@@ -1770,8 +1770,8 @@
         }
         addModRow('Fine seek modifier', 'fineModifier',
             'Hold to use the fine step, and to scale down seekbar drag travel.');
-        addModRow('All cells modifier', 'allCellsModifier',
-            'Hold to move every cell by the same amount instead of just the hovered one.');
+        addModRow('All tiles modifier', 'allCellsModifier',
+            'Hold to move every tile by the same amount instead of just the hovered one.');
         syncModSelects();
 
         // Quality section
@@ -4699,7 +4699,7 @@
         if (want.tag?.name) rememberName('tag', want.tag.id, want.tag.name);
         const pinned = queue.filter(id => !filterBackedCells.has(id));
         const n = Math.min(count, rouletteRoom(adding));
-        if (n <= 0) return 'The wall is full (16). Remove a tile to add more.';
+        if (n <= 0) return 'The wall is full: 16 tiles. Remove one to add more.';
         const ids = await resolveFilterScenes(item, n, new Set(adding ? queue : pinned), { strict: true });
         if (!ids.length) {
             const what = wantLabel(want);
@@ -4819,14 +4819,14 @@
             if (parseInt(slider.value) > spare) slider.value = String(Math.max(1, spare));
             if (m === 'add') {
                 hint.textContent = spare <= 0
-                    ? 'The wall is full (16). Remove a tile to add more.'
-                    : `Adds tiles. ${spare} free.`;
+                    ? 'The wall is full: 16 tiles. Remove one to add more.'
+                    : `Adds moving tiles. Room for ${spare} more.`;
             } else {
                 hint.textContent = spare <= 0
-                    ? 'The wall is all pinned scenes (16). Remove one to roll.'
+                    ? 'The wall is all your picks (16). Remove one to roll.'
                     : pinned
-                        ? `Swaps out the moving tiles. ${pinned} pinned stay${pinned === 1 ? 's' : ''}.`
-                        : 'Swaps out the moving tiles.';
+                        ? `Replaces the moving tiles. Your ${pinned} pick${pinned === 1 ? ' stays' : 's stay'}.`
+                        : 'Replaces the moving tiles.';
             }
             countDisplay.textContent = slider.value;
         };
