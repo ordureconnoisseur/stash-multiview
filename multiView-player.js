@@ -92,6 +92,20 @@
     const seekBases = new Map(); // id ��' seconds already consumed before current src load
     const filterBackedCells = new Map(); // resolved sceneId ��' original filter item
 
+    // Image clips. A queued image is {type: 'image', id, filter}. Its filter
+    // (performer 0) matches no scene, so a client that doesn't know image
+    // entries (an older player, the iOS app) resolves the slot to nothing
+    // rather than to a random scene. Its tile is keyed `image:<id>`, which no
+    // scene id can be.
+    const IMAGE_KEY_PREFIX = 'image:';
+    const isImageItem = it => !!it && typeof it === 'object' && it.type === 'image' && it.id != null;
+    const isImageKey = id => typeof id === 'string' && id.startsWith(IMAGE_KEY_PREFIX);
+    const imageKey = imageId => IMAGE_KEY_PREFIX + imageId;
+    const imageIdOf = key => key.slice(IMAGE_KEY_PREFIX.length);
+    // The tile key of a queue item that always shows the same thing (a scene
+    // or an image), or null for a filter slot.
+    const fixedKeyOf = item => typeof item === 'string' ? item : (isImageItem(item) ? imageKey(String(item.id)) : null);
+
     // ── Stream URL + playhead helpers ──────────────────────────────────────
     // A transcoded stream URL carries a container extension; a direct stream
     // (/scene/ID/stream) does not. This decides whether seeking must go through
@@ -532,8 +546,8 @@
 
     async function resolveQueue(rawQueue) {
         filterBackedCells.clear();
-        const out = rawQueue.map(item => typeof item === 'string' ? item : null);
-        const slots = rawQueue.map((item, i) => typeof item === 'string' ? -1 : i).filter(i => i >= 0);
+        const out = rawQueue.map(fixedKeyOf);
+        const slots = rawQueue.map((item, i) => fixedKeyOf(item) !== null ? -1 : i).filter(i => i >= 0);
         await fillFilterSlots(rawQueue, slots, out, filterBackedCells);
         return out.filter(Boolean);
     }
@@ -548,10 +562,10 @@
             available.get(key).push(id);
         }
         const newFilterBackedCells = new Map();
-        const out = rawQueue.map(item => typeof item === 'string' ? item : null);
+        const out = rawQueue.map(fixedKeyOf);
         const slots = [];
         rawQueue.forEach((item, i) => {
-            if (typeof item === 'string') return;
+            if (fixedKeyOf(item) !== null) return;
             const pool = available.get(JSON.stringify(item.filter || {}));
             if (pool && pool.length > 0) {
                 const id = pool.shift();
@@ -580,11 +594,11 @@
     // slots that resolved to nothing are dropped from `queue`, and roulette
     // adds cells before the cache catches up, so the two drift apart.
     function slotIndexFor(items, id, filterItem, rank) {
-        if (!filterItem) return items.indexOf(id);
+        if (!filterItem) return items.findIndex(it => fixedKeyOf(it) === id);
         let seen = 0, last = -1;
         for (let i = 0; i < items.length; i++) {
             const it = items[i];
-            if (typeof it !== 'object' || it === null || !sameFilter(it, filterItem)) continue;
+            if (typeof it !== 'object' || it === null || isImageItem(it) || !sameFilter(it, filterItem)) continue;
             if (seen === rank) return i;
             seen++; last = i;
         }
@@ -773,7 +787,7 @@
         document.querySelectorAll('.mv-cell').forEach((cell, i) => {
             const id = cell.dataset.sceneId;
             const video = cell.querySelector('video');
-            if (id && video) scheduleWheelSeek(id, video, delta, i * SEEK_ALL_STAGGER_MS);
+            if (id && video && !isImageKey(id)) scheduleWheelSeek(id, video, delta, i * SEEK_ALL_STAGGER_MS);
         });
     }
 
@@ -914,8 +928,9 @@
         const cell = hoveredCell(e);
         const id = cell && cell.dataset.sceneId;
         const video = cell && cell.querySelector('video');
-        // Filter/roulette cells swap scenes under the loop, so they don't take one.
-        if (!id || !video || filterBackedCells.has(id)) return;
+        // Filter/roulette cells swap scenes under the loop, so they don't take
+        // one; nor does an image clip, which has no seekbar to show it.
+        if (!id || !video || filterBackedCells.has(id) || isImageKey(id)) return;
         const loop = setLoopPoint(id, which, effectivePlayhead(video, id), sceneDuration(id, video));
         if (loop) applyLoopState(id, video);
     }
@@ -927,7 +942,7 @@
         const cell = hoveredCell(e);
         const id = cell && cell.dataset.sceneId;
         const video = cell && cell.querySelector('video');
-        if (!id || !video) return;
+        if (!id || !video || isImageKey(id)) return;
         scheduleWheelSeek(id, video, delta);
     }
     function clearLoopOnHovered(e) {
@@ -1538,22 +1553,73 @@
     }
 
     async function loadSceneMeta(ids) {
-        await Promise.all(ids.filter(id => typeof id === 'string' && !scenes[id]).map(fetchSceneMeta));
+        await Promise.all(ids.filter(id => typeof id === 'string' && !scenes[id])
+            .map(id => isImageKey(id) ? fetchImageMeta(id) : fetchSceneMeta(id)));
     }
 
-    async function incrementO(id) {
-        if (scenes[id]?.noFile) return;
+    // An image's tile data, under its `image:<id>` key in `scenes`.
+    async function fetchImageMeta(key) {
+        const imageId = imageIdOf(key);
+        const fallbackSrc = `/image/${encodeURIComponent(imageId)}/image`;
         try {
             const res = await fetch('/graphql', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    query: `mutation IncrementO($id: ID!) { sceneIncrementO(id: $id) }`,
-                    variables: { id: String(id) }
+                    query: `query FindImage($id: ID!) {
+                        findImage(id: $id) {
+                            title
+                            o_counter
+                            paths { image }
+                            visual_files {
+                                __typename
+                                ... on VideoFile { path width height video_codec }
+                                ... on ImageFile { path width height }
+                            }
+                        }
+                    }`,
+                    variables: { id: imageId }
                 })
             });
             const data = await res.json();
-            const newCount = data?.data?.sceneIncrementO;
+            const img = data?.data?.findImage;
+            if (img === null && data?.data && !data.errors?.length) {
+                scenes[key] = { id: key, image: true, title: imageId, noFile: true, missing: true };
+                return;
+            }
+            if (!img) return;
+            const file = img.visual_files?.[0];
+            let title = img.title;
+            if (!title) title = file?.path ? file.path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '') : imageId;
+            scenes[key] = {
+                id: key, image: true, title, oCount: img.o_counter ?? 0,
+                src: img.paths?.image || fallbackSrc,
+                width: file?.width || 0, height: file?.height || 0,
+                // Stash's own rule: a clip plays in a <video>, except a GIF,
+                // which an <img> animates and loops by itself.
+                asVideo: file?.__typename === 'VideoFile' && file.video_codec !== 'gif',
+                noFile: !file,
+            };
+        } catch {
+            if (!scenes[key]) scenes[key] = { id: key, image: true, title: imageId, src: fallbackSrc };
+        }
+    }
+
+    async function incrementO(id) {
+        if (scenes[id]?.noFile) return;
+        const image = isImageKey(id);
+        const field = image ? 'imageIncrementO' : 'sceneIncrementO';
+        try {
+            const res = await fetch('/graphql', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    query: `mutation IncrementO($id: ID!) { ${field}(id: $id) }`,
+                    variables: { id: image ? imageIdOf(id) : String(id) }
+                })
+            });
+            const data = await res.json();
+            const newCount = data?.data?.[field];
             if (newCount != null && scenes[id]) {
                 scenes[id].oCount = newCount;
                 const btn = document.querySelector(`.mv-cell[data-scene-id="${id}"] .mv-o-btn span`);
@@ -1975,7 +2041,7 @@
     function snapshotAllProgress() {
         document.querySelectorAll('.mv-cell').forEach(cell => {
             const id = cell.dataset.sceneId;
-            if (!id || filterBackedCells.has(id)) return;
+            if (!id || filterBackedCells.has(id) || isImageKey(id)) return;
             // A looping cell has no meaningful "where I left off": its position
             // is somewhere inside the loop, and resuming there on reload would
             // just fight the loop. It reopens at A instead.
@@ -2267,18 +2333,35 @@
         return '4x4';
     }
 
+    // A tile's picture: its own video (not a crossfade's old one, which sits
+    // in a layer) or its image.
+    function cellMedia(cell) {
+        return cell.querySelector(':scope > video, :scope > .mv-cell-img');
+    }
+
+    // A tile's aspect (width / height), or null until its media knows it.
+    function cellAspect(cell) {
+        const m = cellMedia(cell);
+        let w = 0, h = 0;
+        if (m && m.tagName === 'VIDEO') { w = m.videoWidth; h = m.videoHeight; }
+        else if (m) { w = m.naturalWidth; h = m.naturalHeight; }
+        if (!(w > 0 && h > 0)) {
+            const meta = scenes[cell.dataset.sceneId];
+            if (meta?.image) { w = meta.width; h = meta.height; }
+        }
+        return w > 0 && h > 0 ? w / h : null;
+    }
+
     function detectAndApplyOrientation() {
         if (playerSettings.focusMode) {
             applyJustifiedLayout();
             return;
         }
-        // The tiles' own videos: not a crossfade's old one, in a tile's layer.
-        const videos = [...document.querySelectorAll('.mv-cell > video')];
-        const loaded = videos.filter(v => v.videoWidth > 0 && v.videoHeight > 0);
-        if (!loaded.length) return;
+        const aspects = [...document.querySelectorAll('#mv-grid > .mv-cell')].map(cellAspect).filter(a => a != null);
+        if (!aspects.length) return;
 
-        const portraitCount = loaded.filter(v => v.videoHeight > v.videoWidth).length;
-        const isPortrait = portraitCount > loaded.length / 2;
+        const portraitCount = aspects.filter(a => a < 1).length;
+        const isPortrait = portraitCount > aspects.length / 2;
 
         const grid = document.getElementById('mv-grid');
         const expectedLayout = autoLayout(queue.length, isPortrait);
@@ -2441,12 +2524,7 @@
         const containerHeight = grid.clientHeight;
         if (containerWidth === 0 || containerHeight === 0) return;
         const GAP = 3;
-        const aspectRatios = cells.map(cell => {
-            const video = cell.querySelector('video');
-            return (video && video.videoWidth > 0 && video.videoHeight > 0)
-                ? video.videoWidth / video.videoHeight
-                : 16 / 9;
-        });
+        const aspectRatios = cells.map(cell => cellAspect(cell) ?? 16 / 9);
         // Mixed grids (portrait + landscape together) use the banded layout so
         // portraits stand double the height of the landscapes; uniform grids
         // (all one orientation) keep the plain justified rows.
@@ -2518,7 +2596,8 @@
     }
 
     function toggleAudio(id) {
-        if (scenes[String(id)]?.noFile) return;
+        // Image clips stay muted: they have no audio controls.
+        if (scenes[String(id)]?.noFile || isImageKey(String(id))) return;
         getAudioCtx(); // resume on any interaction
         if (unmutedIds.has(String(id))) unmutedIds.delete(String(id));
         else unmutedIds.add(String(id));
@@ -2542,7 +2621,7 @@
         if (unmutedIds.size > 0) {
             unmutedIds.clear();
         } else {
-            queue.forEach(id => typeof id === 'string' && !scenes[id]?.noFile && unmutedIds.add(id));
+            queue.forEach(id => typeof id === 'string' && !isImageKey(id) && !scenes[id]?.noFile && unmutedIds.add(id));
         }
         document.querySelectorAll('.mv-cell').forEach(applyAudioCell);
         // A crossfade's old scene too, which no longer has a tile.
@@ -2590,7 +2669,8 @@
         const cell = dragging
             ? (activeSeek ? activeSeek.seekbar.closest('.mv-cell') : activeLoopDrag.cell)
             : (p.target && p.target.closest ? p.target.closest('.mv-cell') : null);
-        if (!cell) { setSeekZoneCell(null); return; }
+        // Image clips have no seekbar.
+        if (!cell || !cell.querySelector('.mv-seekbar')) { setSeekZoneCell(null); return; }
 
         const rect = cell.getBoundingClientRect();
         if (!dragging && p.y < rect.bottom - SEEK_ZONE_PX) { setSeekZoneCell(null); return; }
@@ -2695,21 +2775,24 @@
     // link and the remove control. No <video>, so no requests at all.
     function buildNoFileCell(cell, id) {
         const missing = !!scenes[id]?.missing;
+        const image = isImageKey(id);
         cell.classList.add('mv-cell--nofile');
 
         const msg = document.createElement('div');
         msg.className = 'mv-nofile';
         const head = document.createElement('strong');
-        head.textContent = missing ? 'Scene not found' : 'No file';
+        head.textContent = missing ? (image ? 'Image not found' : 'Scene not found') : 'No file';
         const sub = document.createElement('span');
-        sub.textContent = missing ? 'This scene is no longer in Stash.' : 'This scene has no video file in Stash.';
+        sub.textContent = image
+            ? (missing ? 'This image is no longer in Stash.' : 'This image has no file in Stash.')
+            : (missing ? 'This scene is no longer in Stash.' : 'This scene has no video file in Stash.');
         msg.append(head, sub);
 
         const overlay = document.createElement('div');
         overlay.className = 'mv-cell-overlay';
         const titleEl = document.createElement('a');
         titleEl.className = 'mv-cell-title';
-        titleEl.href = `/scenes/${id}`;
+        titleEl.href = image ? `/images/${imageIdOf(id)}` : `/scenes/${id}`;
         titleEl.target = '_blank';
         titleEl.rel = 'noopener';
         titleEl.textContent = scenes[id]?.title || id;
@@ -2739,7 +2822,94 @@
             v._mvCleanup?.();
             disconnectAudio(cell.dataset.sceneId, v);
         }
+        // An animated image keeps decoding until its source goes.
+        cell.querySelector(':scope > .mv-cell-img')?.removeAttribute('src');
         cell.remove();
+    }
+
+    // An image clip's tile: the clip on a loop, muted, with its title, its O
+    // counter and remove. No seekbar, loop marks or play counts: a clip is a
+    // few seconds that repeat, and Stash keeps no plays for images. A still
+    // image shows as it is.
+    function buildImageCell(cell, key) {
+        const meta = scenes[key] || {};
+        cell.classList.add('mv-cell--image');
+
+        let media;
+        if (meta.asVideo) {
+            media = document.createElement('video');
+            media.muted = true;
+            media.loop = true;
+            media.autoplay = true;
+            media.playsInline = true;
+            media.disablePictureInPicture = true;
+            media.addEventListener('loadedmetadata', detectAndApplyOrientation, { once: true });
+            media.addEventListener('play', refreshPlayPauseAllBtn);
+            media.addEventListener('pause', refreshPlayPauseAllBtn);
+            media._mvCleanup = () => {
+                try { media.pause(); media.removeAttribute('src'); media.load(); } catch {}
+            };
+        } else {
+            media = document.createElement('img');
+            media.className = 'mv-cell-img';
+            media.alt = '';
+            media.draggable = false;
+            media.decoding = 'async';
+            media.addEventListener('load', detectAndApplyOrientation, { once: true });
+        }
+
+        const overlay = document.createElement('div');
+        overlay.className = 'mv-cell-overlay';
+        const titleEl = document.createElement('a');
+        titleEl.className = 'mv-cell-title';
+        titleEl.href = `/images/${imageIdOf(key)}`;
+        titleEl.target = '_blank';
+        titleEl.rel = 'noopener';
+        titleEl.textContent = meta.title || imageIdOf(key);
+        titleEl.addEventListener('click', e => e.stopPropagation());
+
+        const controls = document.createElement('div');
+        controls.className = 'mv-cell-controls';
+        const oBtn = document.createElement('button');
+        oBtn.className = 'mv-cell-btn mv-o-btn';
+        oBtn.title = 'Increment O counter';
+        oBtn.innerHTML = `${ICON_SWEAT}<span>${meta.oCount ?? 0}</span>`;
+        oBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            incrementO(key);
+        });
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'mv-cell-btn mv-cell-remove';
+        removeBtn.innerHTML = ICON_REMOVE;
+        removeBtn.title = 'Remove';
+        removeBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            removeScene(key);
+        });
+        controls.append(oBtn, removeBtn);
+        overlay.append(titleEl);
+
+        // A video clip can pause; a GIF can't.
+        if (meta.asVideo) {
+            const playPauseBtn = document.createElement('button');
+            playPauseBtn.className = 'mv-cell-playpause';
+            playPauseBtn.innerHTML = ICON_PAUSE;
+            playPauseBtn.title = 'Pause';
+            playPauseBtn.addEventListener('click', e => {
+                e.stopPropagation();
+                if (media.paused) media.play().catch(() => {}); else media.pause();
+            });
+            media.addEventListener('pause', () => { playPauseBtn.innerHTML = ICON_PLAY; playPauseBtn.title = 'Play'; });
+            media.addEventListener('play', () => { playPauseBtn.innerHTML = ICON_PAUSE; playPauseBtn.title = 'Pause'; });
+            const centerControls = document.createElement('div');
+            centerControls.className = 'mv-cell-center-controls';
+            centerControls.append(playPauseBtn);
+            overlay.append(centerControls);
+        }
+        overlay.append(controls);
+
+        cell.append(media, overlay);
+        media.src = meta.src || `/image/${encodeURIComponent(imageIdOf(key))}/image`;
     }
 
     function render() {
@@ -2758,7 +2928,12 @@
         }
 
         empty.style.display = 'none';
-        titleEl.textContent = `${queue.length} scene${queue.length > 1 ? 's' : ''}`;
+        const clipCount = queue.filter(isImageKey).length;
+        const sceneCount = queue.length - clipCount;
+        titleEl.textContent = [
+            sceneCount ? `${sceneCount} scene${sceneCount > 1 ? 's' : ''}` : '',
+            clipCount ? `${clipCount} clip${clipCount > 1 ? 's' : ''}` : '',
+        ].filter(Boolean).join(', ');
 
         const layout = autoLayout(queue.length);
         grid.className = 'layout-' + layout;
@@ -2817,6 +2992,12 @@
                 buildNoFileCell(cell, id);
                 insertCell(cell, id, idx);
                 if (isFilterBacked && !filterSetsFileCount(filterBackedCells.get(id)?.filter)) advanceFilterCell(id);
+                return;
+            }
+
+            if (isImageKey(id)) {
+                buildImageCell(cell, id);
+                insertCell(cell, id, idx);
                 return;
             }
 
@@ -3359,7 +3540,7 @@
             const cid = cell.dataset.sceneId;
             if (cid && queueSet.has(cid) && existing.get(cid) === cell) continue;
             const v = cell.querySelector('video');
-            if (fadeMs && incoming && cell === soleOld && v && v.readyState >= 2) {
+            if (fadeMs && incoming && cell === soleOld && v && v.readyState >= 2 && !isImageKey(cid)) {
                 crossfadeOut(cid, v, incoming, fadeMs);
                 cell.remove();
                 continue;
@@ -3384,7 +3565,7 @@
         document.querySelectorAll('.mv-cell').forEach(cell => {
             const id = cell.dataset.sceneId;
             const video = cell.querySelector('video');
-            if (!video) return;
+            if (!video || isImageKey(id)) return;
 
             const optimalSrc = pickStream(id);
             const currentSrc = video.getAttribute('src') || '';

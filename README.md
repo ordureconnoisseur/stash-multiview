@@ -36,6 +36,7 @@ On any scene browse page, click the grid icon button in the toolbar (next to the
 
 - Each scene card shows a **+** button — click to queue that scene (turns orange with a ✓ when queued)
 - A **+** button appears next to Stash's filter icon — click to add the **current search** as a filter slot
+- On image pages, **image clips** get the **+** button too (see [Image Clips](#image-clips))
 
 A floating launcher in the bottom-right shows your queue and opens the player. It displays scene count and filter slot count as separate badges.
 
@@ -58,6 +59,12 @@ Roulette cells behave like filter slots: each cell shows a **Random:** label and
 ### Scene Detail Page
 
 On an individual scene's page, a grid icon button appears in the scene toolbar. Click it to toggle that scene in or out of your queue — it turns orange when queued.
+
+### Image Clips
+
+Clips that Stash keeps as images (animated GIFs, and short videos in image galleries) can go on the wall next to your scenes. With Picking Mode on, clip cards on the images list, in a gallery or on a performer's images tab get the same **+** button, and a clip's own page gets the grid button in its toolbar. Still images don't get a button: there is nothing to play.
+
+In the player a clip loops on its own, muted, with no seekbar. Its **O** button adds to the image's O counter, and **✕** takes it off the wall. Clips never add plays or watch time. They count toward the 16 items like scenes do.
 
 ### Launching the Player
 

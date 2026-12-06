@@ -167,7 +167,8 @@ html, body {
     outline-offset: -2px;
 }
 
-.mv-cell video {
+.mv-cell video,
+.mv-cell-img {
     width: 100%;
     height: 100%;
     object-fit: contain;
@@ -1140,7 +1141,8 @@ body.mv-focus #mv-grid {
 body.mv-focus .mv-cell {
     position: absolute;
 }
-body.mv-focus .mv-cell video {
+body.mv-focus .mv-cell video,
+body.mv-focus .mv-cell-img {
     object-fit: cover;
 }
 body.mv-focus .mv-seekbar {

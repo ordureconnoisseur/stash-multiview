@@ -82,6 +82,8 @@ body:not(.mv-picking-mode) .mv-add-btn {
 
 .scene-card:hover .mv-add-btn,
 .scene-card:focus-within .mv-add-btn,
+.image-card:hover .mv-add-btn,
+.image-card:focus-within .mv-add-btn,
 .mv-add-btn:focus-visible,
 .mv-add-btn.mv-queued {
     opacity: 1;

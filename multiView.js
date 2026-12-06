@@ -26,9 +26,17 @@
         });
         updateLauncher();
         injectFilterBtn();
+        injectImageCardButtons();
     }
 
     const MAX_QUEUE = 16;
+
+    // A queued image clip: {type: 'image', id, filter}. The filter matches no
+    // scene (performer 0), so a player that predates image entries skips the
+    // slot instead of filling it with a random scene.
+    const isImageEntry = it => !!it && typeof it === 'object' && it.type === 'image';
+    const imageEntry = id => ({ type: 'image', id: String(id), filter: { performerId: '0' } });
+    const hasImage = (items, id) => items.some(it => isImageEntry(it) && String(it.id) === String(id));
 
     // ── Queue storage ────────────────────────────────────────────────
     // The queue is SHARED across four clients (this plugin, the player,
@@ -113,18 +121,20 @@
             let after;
             try { after = await fetchConfigQueue(); }
             catch { reflectQueue(next); return; }
-            if (after.includes(opts.verify) === opts.want) { reflectQueue(after); return; }
+            const present = typeof opts.verify === 'function' ? opts.verify(after) : after.includes(opts.verify);
+            if (present === opts.want) { reflectQueue(after); return; }
             // Clobbered — loop and re-apply against the now-current queue.
         }
         try { reflectQueue(await fetchConfigQueue()); } catch { /* keep cache */ }
     }
 
+    // Scenes and image clips: the tiles that always show the same thing.
     function getSceneCount() {
-        return getQueue().filter(item => typeof item === 'string').length;
+        return getQueue().filter(item => typeof item === 'string' || isImageEntry(item)).length;
     }
 
     function getFilterCount() {
-        return getQueue().filter(item => typeof item === 'object' && item !== null).length;
+        return getQueue().filter(item => typeof item === 'object' && item !== null && !isImageEntry(item)).length;
     }
 
     function parseCurrentFilter() {
@@ -157,7 +167,7 @@
         if (!f) return 0;
         const key = JSON.stringify(f);
         return getQueue().filter(item =>
-            typeof item === 'object' && item !== null && JSON.stringify(item.filter) === key
+            typeof item === 'object' && item !== null && !isImageEntry(item) && JSON.stringify(item.filter) === key
         ).length;
     }
 
@@ -196,6 +206,54 @@
         }, { verify: id, want });
     }
 
+    function isImageQueued(id) {
+        return hasImage(getQueue(), id);
+    }
+
+    // As toggleScene, for an image clip.
+    function toggleImage(id) {
+        id = String(id);
+        const q0 = getQueue();
+        const want = !hasImage(q0, id);
+        if (want && q0.length >= MAX_QUEUE) { alert('Maximum 16 items in the multiview queue.'); return; }
+        const dropImage = items => items.filter(it => !(isImageEntry(it) && String(it.id) === id));
+        reflectQueue(want ? [...q0, imageEntry(id)] : dropImage(q0));
+        mutateConfigQueue(items => {
+            if (want === hasImage(items, id)) return null;
+            if (!want) return dropImage(items);
+            if (items.length >= MAX_QUEUE) return null;
+            items.push(imageEntry(id));
+            return items;
+        }, { verify: items => hasImage(items, id), want });
+    }
+
+    // Which images are clips (a video file, GIFs included), by image id. Only
+    // clips get a button: a still has nothing to play. Looked up in one
+    // request per batch of new cards.
+    const clipStatus = new Map();   // image id -> true / false
+    const clipPending = new Set();
+
+    async function lookupClips(ids) {
+        const want = [...new Set(ids)].filter(id => /^\d+$/.test(id) && !clipStatus.has(id) && !clipPending.has(id));
+        if (!want.length) return;
+        want.forEach(id => clipPending.add(id));
+        let data = null;
+        try {
+            const query = '{ ' + want.map(id => `i${id}: findImage(id: "${id}") { visual_files { __typename } }`).join(' ') + ' }';
+            const r = await fetch('/graphql', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query })
+            });
+            data = (await r.json())?.data || null;
+        } catch { /* no buttons for these; a reload asks again */ }
+        want.forEach(id => {
+            clipPending.delete(id);
+            clipStatus.set(id, data?.['i' + id]?.visual_files?.[0]?.__typename === 'VideoFile');
+        });
+        injectImageCardButtons();
+        injectImagePageButton();
+    }
+
     // ?"??"? Picking Toggle Button ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?
 
     function createPickingToggleBtn() {
@@ -210,17 +268,18 @@
         return btn;
     }
 
-    // The picking toggle belongs on lists of scene cards: the scenes list, the
-    // scenes tab of a performer, studio, tag or group, or any other page
-    // showing scene cards (an entity page's default tab). Images, galleries,
-    // performers and the other lists have a zoom slider too, but picking
+    // The picking toggle belongs on lists of scene or image cards: the scenes
+    // and images lists, those tabs of a performer, studio, tag or group, a
+    // gallery, or any other page showing such cards (an entity page's default
+    // tab). Performers and the other lists have a zoom slider too, but picking
     // there does nothing.
     function isPickingToggleAllowedHere() {
         const p = window.location.pathname;
-        if (/^\/scenes\/\d+/.test(p)) return false;
-        if (/^\/scenes\/?$/.test(p)) return true;
+        if (/^\/(scenes|images)\/\d+/.test(p)) return false;
+        if (/^\/(scenes|images)\/?$/.test(p)) return true;
         if (/^\/(performers|studios|tags|groups)\/\d+\/scenes\/?$/.test(p)) return true;
-        return !!document.querySelector('.scene-card');
+        if (/^\/(performers|studios|tags)\/\d+\/images\/?$/.test(p)) return true;
+        return !!document.querySelector('.scene-card, .image-card');
     }
 
     function injectPickingModeToggle() {
@@ -300,6 +359,38 @@
         });
     }
 
+    // Image cards get the same button, on clips only. The lookup waits for
+    // picking mode, so browsing images otherwise costs no extra requests.
+    function injectImageCardButtons() {
+        if (!getPickingMode()) return;
+        const unknown = [];
+        document.querySelectorAll('.image-card').forEach(card => {
+            if (card.querySelector('.mv-add-btn')) return;
+            const link = card.querySelector('a[href*="/images/"]');
+            const match = link && link.getAttribute('href').match(/\/images\/(\d+)/);
+            if (!match) return;
+            const id = match[1];
+            const clip = clipStatus.get(id);
+            if (clip === undefined) { unknown.push(id); return; }
+            if (!clip) return;
+
+            const btn = document.createElement('button');
+            btn.className = 'mv-add-btn' + (isImageQueued(id) ? ' mv-queued' : '');
+            btn.dataset.imageId = id;
+            btn.title = 'Add to Multiview';
+            btn.innerHTML = isImageQueued(id) ? CHECK_SVG : PLUS_ICON_SVG;
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleImage(id);   // reflectQueue() refreshes this button
+            });
+
+            card.style.position = 'relative';
+            card.appendChild(btn);
+        });
+        if (unknown.length) lookupClips(unknown);
+    }
+
     // ?"??"? Scene detail page button ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?
 
     function injectScenePageButton() {
@@ -332,11 +423,43 @@
         toolbar.appendChild(btn);
     }
 
+    // The image page gets the button when the image is a clip.
+    function currentImageId() {
+        const m = window.location.pathname.match(/^\/images\/(\d+)/);
+        return m && !window.location.pathname.includes('/edit') ? m[1] : null;
+    }
+
+    function injectImagePageButton() {
+        const id = currentImageId();
+        let btn = document.getElementById('mv-image-btn');
+        // Stash keeps the image page mounted from one image to the next, so
+        // the button can outlive the clip it was made for.
+        const clip = id ? clipStatus.get(id) : false;
+        if (clip === undefined) { lookupClips([id]); return; }
+        if (!clip) { btn?.remove(); return; }
+        if (!btn) {
+            const toolbar = document.querySelector('.image-toolbar');
+            if (!toolbar) return;
+            btn = document.createElement('button');
+            btn.id = 'mv-image-btn';
+            btn.className = 'mv-scene-page-btn btn btn-secondary';
+            btn.innerHTML = GRID_ICON_SVG;
+            btn.addEventListener('click', () => {
+                const cur = currentImageId();
+                if (cur) toggleImage(cur);
+            });
+            toolbar.appendChild(btn);
+        }
+        const queued = isImageQueued(id);
+        btn.classList.toggle('active', queued);
+        btn.title = queued ? 'Remove from Multiview' : 'Add to Multiview';
+    }
+
     // ?"??"? Update all existing card buttons ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?
 
     function updateAllButtons() {
         document.querySelectorAll('.mv-add-btn').forEach(btn => {
-            const queued = isQueued(btn.dataset.sceneId);
+            const queued = btn.dataset.imageId ? isImageQueued(btn.dataset.imageId) : isQueued(btn.dataset.sceneId);
             btn.innerHTML = queued ? CHECK_SVG : PLUS_ICON_SVG;
             btn.classList.toggle('mv-queued', queued);
         });
@@ -349,6 +472,7 @@
                 sceneBtn.title = queued ? 'Remove from Multiview' : 'Add to Multiview';
             }
         }
+        if (document.getElementById('mv-image-btn')) injectImagePageButton();
     }
 
     // ?"??"? Floating launcher ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?
@@ -500,9 +624,11 @@
         clearTimeout(injectDebounce);
         injectDebounce = setTimeout(() => {
             injectCardButtons();
+            injectImageCardButtons();
             injectPickingModeToggle();
             injectFilterBtn();
             injectScenePageButton();
+            injectImagePageButton();
         }, 50);
     });
     observer.observe(document.body, { childList: true, subtree: true });
@@ -512,7 +638,9 @@
             applyPickingMode();
             injectPickingModeToggle();
             injectCardButtons();
+            injectImageCardButtons();
             injectScenePageButton();
+            injectImagePageButton();
             injectFilterBtn();
             updateAllButtons();
             updateLauncher();
