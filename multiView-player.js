@@ -635,6 +635,93 @@
         render();
     }
 
+    // ── Swap by dragging ────────────────────────────────────────────────
+    // Drag a tile onto another and the two change places, on the wall and
+    // in the stored queue. A press only becomes a drag once the pointer has
+    // moved a few pixels, so a click on a tile is still a click. Controls,
+    // links, the seekbar and the volume popup keep their own presses.
+    const SWAP_DRAG_PX = 8;
+    const SWAP_EXCLUDE = 'button, a, input, .mv-seekbar, .mv-vol-popup, .mv-loop-handle';
+    let swapDrag = null;   // { source, x, y, active, target }
+
+    function startSwapDrag(e) {
+        if (e.button !== 0 || e.target.closest(SWAP_EXCLUDE)) return;
+        const source = e.target.closest('#mv-grid > .mv-cell');
+        if (!source || queue.length < 2) return;
+        swapDrag = { source, x: e.clientX, y: e.clientY, active: false, target: null };
+    }
+
+    function moveSwapDrag(e) {
+        const d = swapDrag;
+        if (!d) return;
+        if (!d.active) {
+            if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < SWAP_DRAG_PX) return;
+            if (!d.source.isConnected) { swapDrag = null; return; }
+            d.active = true;
+            setSeekZoneCell(null);
+            d.source.classList.add('mv-swap-source');
+            document.body.classList.add('mv-swapping');
+            window.getSelection()?.removeAllRanges();
+        }
+        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('#mv-grid > .mv-cell');
+        const target = over && over !== d.source ? over : null;
+        if (target !== d.target) {
+            d.target?.classList.remove('mv-swap-target');
+            target?.classList.add('mv-swap-target');
+            d.target = target;
+        }
+    }
+
+    // True when it swapped two tiles.
+    function endSwapDrag(drop) {
+        const d = swapDrag;
+        swapDrag = null;
+        if (!d?.active) return false;
+        d.source.classList.remove('mv-swap-source');
+        d.target?.classList.remove('mv-swap-target');
+        document.body.classList.remove('mv-swapping');
+        if (!drop || !d.target?.isConnected || !d.source.isConnected) return false;
+        swapTiles(d.source, d.target);
+        return true;
+    }
+
+    // A tile's slot in a stored queue, as removeScene finds it.
+    function slotRefOf(id) {
+        const filterItem = filterBackedCells.get(id);
+        const idx = queue.indexOf(id);
+        const rank = filterItem
+            ? queue.slice(0, idx).filter(q => sameFilter(filterBackedCells.get(q), filterItem)).length
+            : 0;
+        return { id, filterItem, rank };
+    }
+
+    function swapTiles(cellA, cellB) {
+        const idA = cellA.dataset.sceneId, idB = cellB.dataset.sceneId;
+        const iA = queue.indexOf(idA), iB = queue.indexOf(idB);
+        if (iA < 0 || iB < 0 || iA === iB) return;
+        // Both stored slots are found before anything moves.
+        const a = slotRefOf(idA), b = slotRefOf(idB);
+        const swapStored = items => {
+            const ka = slotIndexFor(items, a.id, a.filterItem, a.rank);
+            const kb = slotIndexFor(items, b.id, b.filterItem, b.rank);
+            if (ka < 0 || kb < 0 || ka === kb) return null;
+            [items[ka], items[kb]] = [items[kb], items[ka]];
+            return items;
+        };
+        queue[iA] = idB;
+        queue[iB] = idA;
+        // The tiles move rather than being rebuilt, so they keep playing.
+        const grid = cellA.parentNode;
+        const mark = document.createComment('');
+        grid.replaceChild(mark, cellA);
+        grid.replaceChild(cellA, cellB);
+        grid.replaceChild(cellB, mark);
+        const raw = swapStored(getQueue());
+        if (raw) saveQueue(raw);
+        mutateConfigQueue(swapStored);
+        detectAndApplyOrientation();
+    }
+
     async function advanceFilterCell(id) {
         const filterItem = filterBackedCells.get(id);
         if (!filterItem) return;
@@ -3906,6 +3993,7 @@
             // Let modified chords (Ctrl/Cmd/Alt) and typing in fields pass through,
             // and stand down while a rebind capture is grabbing the next key.
             if (keybindCaptureActive) return;
+            if (swapDrag && e.key === 'Escape') { endSwapDrag(false); return; }
             const tag = e.target.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
             const binding = normalizeKey(e.key);
@@ -3937,13 +4025,24 @@
             if (playerSettings.focusMode) applyJustifiedLayout();
         });
 
-        document.addEventListener('mousemove', e => { updateSeekFill(e); updateLoopDrag(e); queueSeekZone(e); });
+        document.addEventListener('mousedown', startSwapDrag);
+        document.addEventListener('mousemove', e => {
+            updateSeekFill(e);
+            updateLoopDrag(e);
+            moveSwapDrag(e);
+            if (!swapDrag?.active) queueSeekZone(e);
+        });
+        window.addEventListener('blur', () => endSwapDrag(false));
         document.addEventListener('mouseup', e => {
+            const swapped = endSwapDrag(true);
             commitSeek();
             activeSeek = null;
             commitLoopDrag();
             // The drag was holding the zone open; hand it back to the pointer.
-            queueSeekZone(e);
+            // After a swap the tile under it is the other one.
+            queueSeekZone(swapped
+                ? { target: document.elementFromPoint(e.clientX, e.clientY), clientX: e.clientX, clientY: e.clientY }
+                : e);
         });
 
         // Idle auto-hide: any pointer/keyboard activity keeps the chrome up and

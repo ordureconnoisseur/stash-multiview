@@ -195,6 +195,21 @@ html, body {
     transform: translate(-50%, -50%) scaleX(var(--mv-flip, 1)) rotate(var(--mv-rot, 0deg));
 }
 
+/* Dragging a tile onto another to swap them (startSwapDrag in the player). */
+body.mv-swapping,
+body.mv-swapping * { cursor: grabbing !important; user-select: none; }
+.mv-swap-source { opacity: 0.45; }
+.mv-swap-target::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    border: 3px solid var(--mv-accent);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    pointer-events: none;
+}
+
 /* ── Cell overlay ──────────────────────────────────────────────────────────── */
 
 .mv-cell-overlay {

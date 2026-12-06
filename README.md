@@ -80,6 +80,7 @@ The queue is shared across tabs — changes on one tab are immediately reflected
 |---|---|
 | Click a cell | Play / pause that scene |
 | Middle-click a cell | Mute / unmute that scene |
+| Drag a cell onto another | Swap the two (see [Rearranging Cells](#rearranging-cells)) |
 | Scroll wheel over a cell | Skip by the seek step, 5 seconds by default (enable **Scroll-Wheel Seek** in Settings first) |
 | Seekbar (bottom of cell) | Scrub to any position (see [Seeking](#seeking)) |
 | Volume button | Open per-cell volume slider |
@@ -159,6 +160,12 @@ Loops are saved per scene in your browser and come back when you reopen the play
 Filter and roulette cells don't take a loop: their scene changes as they advance, so a saved range would apply to the wrong video.
 
 > Looping a **transcoded** stream normally reuses what the browser has already buffered, which costs nothing. If the stream can't seek backwards, the cell has to re-request the transcode at **A** on every pass, and that is rate-limited to avoid hammering your server: a very short loop may overshoot its end slightly. Enabling **Direct Play** in Settings avoids this entirely where your files play natively.
+
+### Rearranging Cells
+
+Drag a cell onto another one and the two swap places. The cell you drag dims and the one it will swap with gets an outline; let go to swap, or press Esc to cancel. Both keep playing where they were.
+
+The new order is saved to the queue, so it is the order you get the next time you open the player, and the order other devices see. In Focus Mode the tiles are laid out again in the new order.
 
 ### Rotate and Flip
 
