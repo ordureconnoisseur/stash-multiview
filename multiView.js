@@ -111,25 +111,27 @@
     // concurrent writer clobbered our intent — idempotent set intents
     // converge. configurePlugin is last-write-wins with no CAS, so this
     // read-back-and-retry is what makes concurrency safe.
+    // Returns 'written', 'skipped' (the mutator aborted) or 'failed'.
     async function mutateConfigQueue(mutator, opts) {
         opts = opts || {};
         for (let attempt = 0; attempt < 4; attempt++) {
             let items;
             try { items = await fetchConfigQueue(); }
-            catch { return; }
+            catch { return 'failed'; }
             const next = mutator(items.slice());
-            if (next === null) { reflectQueue(items); return; }
+            if (next === null) { reflectQueue(items); return 'skipped'; }
             try { await writeConfigQueue(next); }
-            catch { return; }
-            if (!('verify' in opts)) { reflectQueue(next); return; }
+            catch { return 'failed'; }
+            if (!('verify' in opts)) { reflectQueue(next); return 'written'; }
             let after;
             try { after = await fetchConfigQueue(); }
-            catch { reflectQueue(next); return; }
+            catch { reflectQueue(next); return 'written'; }
             const present = typeof opts.verify === 'function' ? opts.verify(after) : after.includes(opts.verify);
-            if (present === opts.want) { reflectQueue(after); return; }
+            if (present === opts.want) { reflectQueue(after); return 'written'; }
             // Clobbered — loop and re-apply against the now-current queue.
         }
         try { reflectQueue(await fetchConfigQueue()); } catch { /* keep cache */ }
+        return 'failed';
     }
 
     // Scenes and image clips: the tiles that always show the same thing.
@@ -779,11 +781,14 @@
         const replaced = previous.length && JSON.stringify(previous) !== JSON.stringify(items) ? previous : null;
         showPlayListToast(replaced
             ? `${note} It replaced the ${previous.length} item${previous.length === 1 ? '' : 's'} queued before.`
-            : note, replaced);
+            : note, { previous: replaced, written: items });
     }
 
     let toastTimer = 0;
-    function showPlayListToast(text, previous) {
+    // `previous`: the queue Undo puts back, but only over `written`, the
+    // queue Play this list wrote: a queue changed since (in the player, or
+    // another tab) is left as it is.
+    function showPlayListToast(text, { previous, written }) {
         document.getElementById('mv-toast')?.remove();
         clearTimeout(toastTimer);
         const toast = document.createElement('div');
@@ -798,13 +803,11 @@
             undo.textContent = 'Undo';
             undo.addEventListener('click', async () => {
                 undo.disabled = true;
-                try {
-                    await writeConfigQueue(previous);
-                    reflectQueue(previous);
-                    msg.textContent = 'The queue is back as it was.';
-                } catch {
-                    msg.textContent = 'Stash did not answer. The queue was not put back.';
-                }
+                const was = JSON.stringify(written);
+                const done = await mutateConfigQueue(items => JSON.stringify(items) === was ? previous.slice() : null);
+                msg.textContent = done === 'written' ? 'The queue is back as it was.'
+                    : done === 'skipped' ? 'The queue has changed since, so Undo left it as it is.'
+                    : 'Stash did not answer. The queue was not put back.';
                 undo.remove();
                 clearTimeout(toastTimer);
                 toastTimer = setTimeout(() => toast.remove(), 3000);
