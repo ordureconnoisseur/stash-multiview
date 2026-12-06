@@ -734,6 +734,7 @@
     })();
     const namesAsked = new Set();   // asked for (or being fetched) this visit
     const namesWanted = new Set();
+    const namesWait = new Map();    // key -> how long until it is asked again
     let namesTimer = null;
 
     function rememberName(kind, id, name) {
@@ -760,31 +761,42 @@
         return null;
     }
 
+    // One query per kind, so a kind this Stash can't look up (or an error
+    // in one) doesn't cost the others their names.
     async function fetchNames() {
         namesTimer = null;
         const keys = [...namesWanted];
         namesWanted.clear();
         if (!keys.length) return;
-        const fields = keys.map((k, i) => {
-            const [kind, id] = k.split(':');
-            return `n${i}: ${NAME_QUERY[kind]}(id: "${id}") { name }`;
-        });
-        try {
-            const r = await fetch('/graphql', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ query: `{ ${fields.join(' ')} }` })
-            });
-            const j = await r.json();
-            keys.forEach((k, i) => {
-                const name = j?.data?.['n' + i]?.name;
-                if (name) { const [kind, id] = k.split(':'); rememberName(kind, id, name); }
-            });
-        } catch {
-            // Asked again on a later render, not in a loop.
-            setTimeout(() => keys.forEach(k => namesAsked.delete(k)), 30000);
-            return;
+        const byKind = new Map();
+        for (const k of keys) {
+            const kind = k.split(':')[0];
+            if (!byKind.has(kind)) byKind.set(kind, []);
+            byKind.get(kind).push(k);
         }
-        refreshSourceLabels();
+        const learned = await Promise.all([...byKind].map(async ([kind, some]) => {
+            const fields = some.map((k, i) => `n${i}: ${NAME_QUERY[kind]}(id: "${k.split(':')[1]}") { name }`);
+            let data = null;
+            try {
+                const r = await fetch('/graphql', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: `{ ${fields.join(' ')} }` })
+                });
+                data = (await r.json())?.data || null;
+            } catch {}
+            let got = 0;
+            some.forEach((k, i) => {
+                const name = data?.['n' + i]?.name;
+                if (name) { rememberName(kind, k.split(':')[1], name); namesWait.delete(k); got++; return; }
+                // Not there (an error, no answer, an id that's gone): asked
+                // again on a later render, after a wait that doubles each time.
+                const wait = Math.min((namesWait.get(k) || 15000) * 2, 600000);
+                namesWait.set(k, wait);
+                setTimeout(() => namesAsked.delete(k), wait);
+            });
+            return got;
+        }));
+        if (learned.some(Boolean)) refreshSourceLabels();
     }
 
     function refreshSourceLabels() {
