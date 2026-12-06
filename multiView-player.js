@@ -951,9 +951,12 @@
         close.textContent = '\u00d7';
         close.addEventListener('click', closeUndo);
         // The pointer on it holds it, so it can't go while you reach for Undo.
+        // Once Undo has answered, leaving it lets it go, as before.
         note.addEventListener('mouseenter', () => clearTimeout(undoTimer));
         note.addEventListener('mouseleave', () => {
-            if (btn.isConnected && !btn.disabled) undoTimer = setTimeout(closeUndo, UNDO_MS / 2);
+            if (btn.isConnected && btn.disabled) return;   // Undo on its way: it sets the timer
+            clearTimeout(undoTimer);
+            undoTimer = setTimeout(closeUndo, btn.isConnected ? UNDO_MS / 2 : 3000);
         });
         note.append(msg, btn, close);
         document.body.appendChild(note);
@@ -962,10 +965,13 @@
 
     // Undo's own write: `restore(items)` goes in only while the stored queue
     // is `after` (JSON), the queue the action wrote. `wrote` is the action's
-    // write, which may still be on its way.
+    // write, which may still be on its way. Null: go on and undo the wall.
+    // That includes an action that stored nothing (its slot wasn't in the
+    // stored queue): there is nothing to put back there, only on the wall.
     async function undoStored(wrote, getAfter, restore) {
         const st = await wrote;
-        if (st !== 'written') return st === 'failed' ? UNDO_FAILED : UNDO_CHANGED;
+        if (st === 'skipped') return null;
+        if (st !== 'written') return UNDO_FAILED;
         const after = getAfter();
         const res = await mutateConfigQueue(items => JSON.stringify(items) === after ? restore(items) : null);
         return res === 'written' ? null : res === 'failed' ? UNDO_FAILED : UNDO_CHANGED;
