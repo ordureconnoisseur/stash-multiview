@@ -663,7 +663,7 @@
         for (const id of new Set(queue)) {
             const item = filterBackedCells.get(id);
             if (!item) continue;
-            const key = JSON.stringify(item.filter || {});
+            const key = slotKey(item);
             if (!available.has(key)) available.set(key, []);
             available.get(key).push(id);
         }
@@ -672,7 +672,7 @@
         const slots = [];
         rawQueue.forEach((item, i) => {
             if (fixedKeyOf(item) !== null) return;
-            const pool = available.get(JSON.stringify(item.filter || {}));
+            const pool = available.get(slotKey(item));
             if (pool && pool.length > 0) {
                 const id = pool.shift();
                 newFilterBackedCells.set(id, item);
@@ -687,9 +687,16 @@
         return out.filter(Boolean);
     }
 
-    // Same filter slot? Compared by the filter itself, as resolveQueuePreserving does.
+    // Same slot? Compared by slotKey, as resolveQueuePreserving does.
     function sameFilter(a, b) {
-        return !!a && !!b && JSON.stringify(a.filter || {}) === JSON.stringify(b.filter || {});
+        return !!a && !!b && slotKey(a) === slotKey(b);
+    }
+
+    // What makes two slots the same: the filter, and whether it is a roll's.
+    // A roll slot and a More of slot can share a filter but label apart, so
+    // they never trade tiles. Slots saved before `roll` count as not rolls.
+    function slotKey(item) {
+        return JSON.stringify(item.filter || {}) + (item.roll ? ' roll' : '');
     }
 
     // Where a cell's slot sits in a raw queue (the local cache or config).
