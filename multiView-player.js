@@ -1462,7 +1462,7 @@
         autoLabel.textContent = 'Auto Next';
         const autoDesc = document.createElement('span');
         autoDesc.className = 'mv-settings-dp-desc';
-        autoDesc.textContent = 'Filter, roulette and list tiles go on to their next scene after this much play. Pinned scenes and image clips stay.';
+        autoDesc.textContent = 'Moving tiles go on to their next scene after this much play. Your picks and image clips stay. Also in the top bar.';
         autoText.append(autoLabel, autoDesc);
         const autoSeg = document.createElement('div');
         autoSeg.className = 'mv-menu-mode mv-settings-seg';
@@ -1471,10 +1471,7 @@
             b.className = 'mv-menu-mode-btn' + (playerSettings.autoNext === n ? ' active' : '');
             b.textContent = autoChoiceLabel(n);
             b.dataset.autoNext = n;
-            b.addEventListener('click', () => {
-                setAutoNext(n);
-                autoSeg.querySelectorAll('.mv-menu-mode-btn').forEach(x => x.classList.toggle('active', x === b));
-            });
+            b.addEventListener('click', () => setAutoNext(n));
             autoSeg.appendChild(b);
         });
         autoRow.append(autoText, autoSeg);
@@ -2357,7 +2354,79 @@
     function setAutoNext(n) {
         playerSettings.autoNext = AUTO_CHOICES.includes(n) ? n : 0;
         savePlayerSettings();
+        syncAutoUi();
         autoTick();
+    }
+
+    // The top-bar button shows the setting while it is on and a timer while
+    // it is off. Its menu and the Settings row mark the same choice.
+    function syncAutoUi() {
+        const n = playerSettings.autoNext;
+        const btn = document.getElementById('mv-auto-btn');
+        if (btn) {
+            btn.classList.toggle('is-on', n > 0);
+            btn.querySelector('.mv-auto-btn-text').textContent = n ? autoChoiceLabel(n) : '';
+            const t = 'Auto Next: ' + autoChoiceLabel(n);
+            btn.title = t;
+            btn.setAttribute('aria-label', t);
+        }
+        for (const b of document.querySelectorAll('[data-auto-next]')) {
+            const on = Number(b.dataset.autoNext) === n;
+            b.classList.toggle('active', on);
+            if (b.getAttribute('role') === 'menuitemradio') b.setAttribute('aria-checked', String(on));
+        }
+    }
+
+    function openAutoMenu() {
+        if (document.getElementById('mv-auto-menu')) { closeAutoMenu(); return; }
+        const btn = document.getElementById('mv-auto-btn');
+        const menu = document.createElement('div');
+        menu.id = 'mv-auto-menu';
+        menu.setAttribute('role', 'menu');
+        menu.setAttribute('aria-label', 'Auto Next');
+        const head = document.createElement('div');
+        head.className = 'mv-auto-menu-head';
+        head.textContent = 'Auto Next';
+        menu.appendChild(head);
+        for (const n of AUTO_CHOICES) {
+            const b = document.createElement('button');
+            b.className = 'mv-auto-menu-item';
+            b.setAttribute('role', 'menuitemradio');
+            b.dataset.autoNext = n;
+            b.textContent = autoChoiceLabel(n);
+            b.addEventListener('click', () => {
+                setAutoNext(n);
+                closeAutoMenu();
+                btn.focus();
+            });
+            menu.appendChild(b);
+        }
+        const hint = document.createElement('div');
+        hint.className = 'mv-auto-menu-hint';
+        hint.textContent = 'Moving tiles go on to their next scene after this much play.';
+        menu.appendChild(hint);
+        document.body.appendChild(menu);
+        syncAutoUi();
+        // Under the button, kept on screen.
+        const r = btn.getBoundingClientRect();
+        menu.style.top = Math.round(r.bottom + 6) + 'px';
+        const left = r.left + r.width / 2 - menu.offsetWidth / 2;
+        menu.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, left))) + 'px';
+        btn.setAttribute('aria-expanded', 'true');
+        document.addEventListener('mousedown', onAutoMenuOutside);
+    }
+
+    function closeAutoMenu() {
+        if (!document.getElementById('mv-auto-menu')) return false;
+        document.getElementById('mv-auto-menu').remove();
+        document.getElementById('mv-auto-btn')?.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('mousedown', onAutoMenuOutside);
+        return true;
+    }
+
+    function onAutoMenuOutside(e) {
+        if (!e.target.isConnected) return;
+        if (!e.target.closest('#mv-auto-menu') && !e.target.closest('#mv-auto-btn')) closeAutoMenu();
     }
 
     function autoState(cell) {
@@ -4765,6 +4834,8 @@
         document.getElementById('mv-settings-btn').addEventListener('click', openSettingsModal);
         document.getElementById('mv-roulette-btn').addEventListener('click', openMenuPanel);
         document.getElementById('mv-shuffle-btn')?.addEventListener('click', () => shuffleWall());
+        document.getElementById('mv-auto-btn')?.addEventListener('click', openAutoMenu);
+        syncAutoUi();
         setInterval(autoTick, AUTO_TICK_MS);
         document.addEventListener('fullscreenchange', applyFullscreenIcon);
         applyFullscreenIcon();
@@ -4774,6 +4845,7 @@
             if (keybindCaptureActive) return;
             if (swapDrag?.active && e.key === 'Escape') { endSwapDrag(false); return; }
             if (e.key === 'Escape' && document.getElementById('mv-cell-menu')) { closeCellMenu(); return; }
+            if (e.key === 'Escape' && closeAutoMenu()) { document.getElementById('mv-auto-btn')?.focus(); return; }
             const tag = e.target.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
             const binding = normalizeKey(e.key);

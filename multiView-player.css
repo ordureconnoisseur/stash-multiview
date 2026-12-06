@@ -101,6 +101,59 @@ html, body {
 .mv-topbar-icon-btn:disabled { opacity: 0.35; cursor: default; }
 .mv-topbar-icon-btn:disabled:hover { background: #1e1e1e; color: var(--mv-text-muted); }
 #mv-focus-btn svg { width: 16px; height: 16px; }
+
+/* Auto Next: the setting while on ("30s"), a timer while off. */
+#mv-auto-btn { width: auto; min-width: 30px; padding: 0 7px; }
+#mv-auto-btn svg { width: 15px; height: 15px; }
+#mv-auto-btn.is-on svg,
+#mv-auto-btn:not(.is-on) .mv-auto-btn-text { display: none; }
+#mv-auto-btn.is-on { background: #2a2a2a; border-color: rgba(255, 255, 255, 0.4); color: #fff; }
+.mv-auto-btn-text { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+#mv-auto-menu {
+    position: fixed;
+    z-index: 210;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 150px;
+    padding: 6px;
+    background: var(--mv-chrome-bg);
+    border: 1px solid var(--mv-border);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.mv-auto-menu-head {
+    padding: 4px 8px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--mv-text-muted);
+}
+.mv-auto-menu-item {
+    display: flex;
+    justify-content: space-between;
+    padding: 7px 10px;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: #ccc;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.mv-auto-menu-item:hover,
+.mv-auto-menu-item:focus-visible { background: #2a2a2a; color: #fff; outline: none; }
+.mv-auto-menu-item[aria-checked="true"] { color: #fff; font-weight: 700; }
+.mv-auto-menu-item[aria-checked="true"]::after { content: "\2713"; }
+.mv-auto-menu-hint {
+    max-width: 170px;
+    padding: 6px 8px 4px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--mv-text-muted);
+}
 #mv-fullscreen-btn svg { width: 16px; height: 16px; }
 #mv-focus-btn.active { background: var(--mv-accent); border-color: var(--mv-accent); color: #fff; }
 #mv-focus-btn.active:hover { background: var(--mv-accent-hover); border-color: var(--mv-accent-hover); }
@@ -639,7 +692,8 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
 .mv-cell-rotate-btn.is-active,
 .mv-cell-flip-btn.is-active { color: var(--mv-accent); }
 
-/* Auto Next: how far through its turn a tile is, a thin line along its top.
+/* Auto Next: how far through its turn a tile is, a thin white line along
+   its top. Not the accent colour, so it can't be taken for the seek bar.
    Dimmer while the tile waits (paused or loading), when its turn stands still. */
 .mv-auto-bar {
     display: none;
@@ -648,8 +702,9 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
     left: 0;
     right: 0;
     height: 2px;
-    background: var(--mv-accent);
-    opacity: 0.55;
+    background: #fff;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+    opacity: 0.45;
     transform: scaleX(0);
     transform-origin: left;
     transition: transform 0.25s linear, opacity 0.2s;
@@ -657,8 +712,8 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
     pointer-events: none;
 }
 body.mv-auto .mv-auto-bar { display: block; }
-.mv-cell:hover .mv-auto-bar { opacity: 0.9; }
-.mv-cell.mv-auto-waiting .mv-auto-bar { opacity: 0.25; }
+.mv-cell:hover .mv-auto-bar { opacity: 0.7; }
+.mv-cell.mv-auto-waiting .mv-auto-bar { opacity: 0.2; }
 
 /* Dense grids have no room for the readout; the lit band on the bar and the
    button tooltip still say what the range is. */
