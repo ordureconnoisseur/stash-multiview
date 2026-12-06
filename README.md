@@ -88,6 +88,8 @@ The queue is shared across tabs — changes on one tab are immediately reflected
 | **⏭** button | For filter/random cells: load the next scene; for pinned scenes: restart |
 | **O** button | Increment the scene's O counter |
 | Loop button | Set the loop start, then the loop end, then clear (see [A/B Loops](#ab-loops)) |
+| Rotate button | Turn the picture 90° clockwise (see [Rotate and Flip](#rotate-and-flip)) |
+| Flip button | Mirror the picture left to right |
 | **O All** (top bar) | Increment O counter on all scenes |
 | **✕** button | Remove scene from the grid |
 | Pause All (top bar) | Play / pause all scenes simultaneously |
@@ -98,6 +100,7 @@ The queue is shared across tabs — changes on one tab are immediately reflected
 | `A` / `B` keys | Mark the loop start / end on the cell under the cursor |
 | `L` key | Clear the loop on the cell under the cursor |
 | `←` / `→` keys | Step the cell under the cursor back / forward |
+| `R` key | Rotate the cell under the cursor |
 
 The cell with active audio is highlighted with an orange outline.
 
@@ -157,6 +160,12 @@ Filter and roulette cells don't take a loop: their scene changes as they advance
 
 > Looping a **transcoded** stream normally reuses what the browser has already buffered, which costs nothing. If the stream can't seek backwards, the cell has to re-request the transcode at **A** on every pass, and that is rate-limited to avoid hammering your server: a very short loop may overshoot its end slightly. Enabling **Direct Play** in Settings avoids this entirely where your files play natively.
 
+### Rotate and Flip
+
+For a clip filmed sideways or mirrored, each cell has a **Rotate** button that turns its picture 90° clockwise per click and a **Flip** button that mirrors it left to right. `R` rotates the cell under the cursor. The buttons light up while a cell is turned or flipped; rotate it back round, or flip it again, to undo.
+
+A cell turned on its side counts as the shape you see: a landscape scene turned upright is a portrait cell when the grid picks its layout, and in Focus Mode it gets a portrait tile. Turns are saved per scene (and per clip) in your browser, so a sideways video comes back the right way up next time.
+
 ### Play Counts
 
 Scenes you watch on the wall count like they do in Stash's own player: the first play adds a play, and the time each cell spends playing is added to the scene's watch time. Turn off **Settings → Count Plays** to keep the wall out of play counts and history. It never writes a resume point to Stash either way. O counts are separate and always go through.
@@ -175,6 +184,8 @@ Every shortcut is **rebindable to a keyboard key _or_ a mouse button**. Open **S
 | Loop: clear (hovered) | `L` | Removes that scene's loop |
 | Seek back (hovered) | `←` | Hold the fine modifier for the fine step, the all-cells modifier to move every cell |
 | Seek forward (hovered) | `→` | As above |
+| Rotate (hovered) | `R` | Turns the picture 90° clockwise |
+| Flip (hovered) | _unbound_ | Mirrors the picture left to right |
 | Toggle Focus Mode | `F` | |
 | Toggle Full Screen | _unbound_ | |
 | Open Roulette | _unbound_ | |

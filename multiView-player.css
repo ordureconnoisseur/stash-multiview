@@ -175,6 +175,26 @@ html, body {
     display: block;
 }
 
+/* A rotated or flipped picture (applyTurnTo in the player), on a tile or
+   on a crossfade's leaving layer. At a quarter turn the picture is laid
+   out with the tile's sides swapped, centred, then turned back into the
+   tile, so it still fits it exactly. The flip comes last, so it mirrors
+   what is on screen. */
+.mv-transformed > video,
+.mv-transformed > .mv-cell-img {
+    transform: scaleX(var(--mv-flip, 1)) rotate(var(--mv-rot, 0deg));
+}
+.mv-turned { container-type: size; }
+.mv-turned > video,
+.mv-turned > .mv-cell-img {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 100cqh;
+    height: 100cqw;
+    transform: translate(-50%, -50%) scaleX(var(--mv-flip, 1)) rotate(var(--mv-rot, 0deg));
+}
+
 /* ── Cell overlay ──────────────────────────────────────────────────────────── */
 
 .mv-cell-overlay {
@@ -531,6 +551,8 @@ html, body {
 .mv-cell:not(.mv-looping) .mv-loop-badge { display: none; }
 
 .mv-cell-loop-btn.is-active { color: var(--mv-accent); }
+.mv-cell-rotate-btn.is-active,
+.mv-cell-flip-btn.is-active { color: var(--mv-accent); }
 
 /* Dense grids have no room for the readout; the lit band on the bar and the
    button tooltip still say what the range is. */

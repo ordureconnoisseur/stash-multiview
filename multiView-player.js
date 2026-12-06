@@ -83,6 +83,8 @@
     const ICON_EXPAND = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 10L21 3M21 3H16.5M21 3V7.5M10 14L3 21M3 21H7.5M3 21L3 16.5"/></svg>`;
     const ICON_COMPRESS = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L14 10M14 10H18.5M14 10V5.5M3 21L10 14M10 14H5.5M10 14V18.5"/></svg>`;
     const ICON_LOOP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M0 224c0 17.7 14.3 32 32 32s32-14.3 32-32c0-53 43-96 96-96H320v32c0 12.9 7.8 24.6 19.8 29.6s25.7 2.2 34.9-6.9l64-64c12.5-12.5 12.5-32.8 0-45.3l-64-64c-9.2-9.2-22.9-11.9-34.9-6.9S320 19.1 320 32V64H160C71.6 64 0 135.6 0 224zm512 64c0-17.7-14.3-32-32-32s-32 14.3-32 32c0 53-43 96-96 96H192V352c0-12.9-7.8-24.6-19.8-29.6s-25.7-2.2-34.9 6.9l-64 64c-12.5 12.5-12.5 32.8 0 45.3l64 64c9.2 9.2 22.9 11.9 34.9 6.9s19.8-16.6 19.8-29.6V448H352c88.4 0 160-71.6 160-160z"/></svg>`;
+    const ICON_ROTATE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`;
+    const ICON_FLIP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 5 5-5 5V7"/><path d="m21 7-5 5 5 5V7"/><path d="M12 20v2"/><path d="M12 14v2"/><path d="M12 8v2"/><path d="M12 2v2"/></svg>`;
     // �"?�"? State �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
 
     let queue = [];
@@ -890,11 +892,13 @@
         { id: 'loopClear',      label: 'Loop: clear (hovered)',   run: e => clearLoopOnHovered(e) },
         { id: 'seekBack',       label: 'Seek back (hovered)',     run: e => nudgeHovered(e, -1) },
         { id: 'seekForward',    label: 'Seek forward (hovered)',  run: e => nudgeHovered(e, 1) },
+        { id: 'rotateHover',    label: 'Rotate (hovered)',        run: e => turnCell(hoveredCell(e), 1, false) },
+        { id: 'flipHover',      label: 'Flip (hovered)',          run: e => turnCell(hoveredCell(e), 0, true) },
         { id: 'focus',          label: 'Toggle Focus Mode',       run: () => toggleFocusMode() },
         { id: 'fullscreen',     label: 'Toggle Full Screen',      run: () => toggleFullscreen() },
         { id: 'roulette',       label: 'Open Roulette',           run: () => openMenuPanel() },
     ];
-    const DEFAULT_KEYBINDS = { playPauseHover: '', muteHover: 'Mouse1', oHover: '', loopSetA: 'a', loopSetB: 'b', loopClear: 'l', seekBack: 'ArrowLeft', seekForward: 'ArrowRight', focus: 'f', fullscreen: '', roulette: '' };
+    const DEFAULT_KEYBINDS = { playPauseHover: '', muteHover: 'Mouse1', oHover: '', loopSetA: 'a', loopSetB: 'b', loopClear: 'l', seekBack: 'ArrowLeft', seekForward: 'ArrowRight', rotateHover: 'r', flipHover: '', focus: 'f', fullscreen: '', roulette: '' };
     // Targets where a non-left button keeps its native meaning, so a mouse
     // shortcut must NOT fire over them: links (middle-click opens a new tab) and
     // the settings/menu/volume panels (which contain their own controls). NOTE:
@@ -2022,6 +2026,7 @@
         video._mvRetire?.();
         const el = document.createElement('div');
         el.className = 'mv-leaving';
+        applyTurnTo(el, getTurn(id));
         el.style.transitionDuration = ms + 'ms';
         for (const type of LEAVING_BLOCKED) el.addEventListener(type, e => e.stopPropagation(), true);
         // Its Web Audio goes with it, so a tile for the same scene coming
@@ -2333,6 +2338,92 @@
         return '4x4';
     }
 
+    // ── Turns ───────────────────────────────────────────────────────────
+    // A tile's picture can be rotated in quarter turns and flipped, for a
+    // clip filmed sideways. Saved per scene (or image) in this browser, like
+    // loops: a sideways video stays sideways. r is quarter turns clockwise,
+    // f a left-right mirror as seen on screen. A tile at a quarter turn is
+    // laid out with its picture's sides swapped (cellAspect).
+    const TURNS_KEY = 'stash-multiview-turns';
+    const TURNS_MAX_ENTRIES = 500;
+    let turnMap = null;
+    const NO_TURN = Object.freeze({ r: 0, f: false });
+
+    function ensureTurnMap() {
+        if (turnMap !== null) return turnMap;
+        turnMap = {};
+        try {
+            const parsed = JSON.parse(localStorage.getItem(TURNS_KEY) || '{}');
+            for (const [key, v] of Object.entries(parsed)) {
+                const r = (((Number(v?.r) || 0) % 4) + 4) % 4, f = !!v?.f;
+                if (r || f) turnMap[key] = { r, f, u: Number(v?.u) || 0 };
+            }
+        } catch { turnMap = {}; }
+        return turnMap;
+    }
+
+    function getTurn(id) {
+        return (id != null && ensureTurnMap()[String(id)]) || NO_TURN;
+    }
+
+    function setTurn(id, r, f) {
+        const map = ensureTurnMap();
+        r = ((r % 4) + 4) % 4;
+        if (r || f) map[String(id)] = { r, f, u: Date.now() };
+        else delete map[String(id)];
+        const keys = Object.keys(map);
+        if (keys.length > TURNS_MAX_ENTRIES) {
+            keys.sort((x, y) => map[y].u - map[x].u)
+                .slice(TURNS_MAX_ENTRIES)
+                .forEach(k => delete map[k]);
+        }
+        try { localStorage.setItem(TURNS_KEY, JSON.stringify(map)); } catch {}
+    }
+
+    // On a tile, or on a crossfade's leaving layer, which is the tile's size.
+    function applyTurnTo(el, turn) {
+        el.classList.toggle('mv-transformed', !!(turn.r || turn.f));
+        el.classList.toggle('mv-turned', turn.r % 2 === 1);
+        el.style.setProperty('--mv-rot', (turn.r * 90) + 'deg');
+        el.style.setProperty('--mv-flip', turn.f ? '-1' : '1');
+    }
+
+    function applyTurn(cell) {
+        const turn = getTurn(cell.dataset.sceneId);
+        applyTurnTo(cell, turn);
+        cell.querySelector('.mv-cell-rotate-btn')?.classList.toggle('is-active', turn.r !== 0);
+        cell.querySelector('.mv-cell-flip-btn')?.classList.toggle('is-active', turn.f);
+    }
+
+    function turnCell(cell, quarter, flip) {
+        const id = cell?.dataset.sceneId;
+        if (!id || scenes[id]?.noFile || !cellMedia(cell)) return;
+        const t = getTurn(id);
+        setTurn(id, t.r + quarter, flip ? !t.f : t.f);
+        applyTurn(cell);
+        detectAndApplyOrientation();
+    }
+
+    function makeTurnButtons(cell) {
+        const rotateBtn = document.createElement('button');
+        rotateBtn.className = 'mv-cell-btn mv-cell-rotate-btn';
+        rotateBtn.innerHTML = ICON_ROTATE;
+        rotateBtn.title = 'Rotate';
+        rotateBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            turnCell(cell, 1, false);
+        });
+        const flipBtn = document.createElement('button');
+        flipBtn.className = 'mv-cell-btn mv-cell-flip-btn';
+        flipBtn.innerHTML = ICON_FLIP;
+        flipBtn.title = 'Flip';
+        flipBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            turnCell(cell, 0, true);
+        });
+        return [rotateBtn, flipBtn];
+    }
+
     // A tile's picture: its own video (not a crossfade's old one, which sits
     // in a layer) or its image.
     function cellMedia(cell) {
@@ -2349,7 +2440,8 @@
             const meta = scenes[cell.dataset.sceneId];
             if (meta?.image) { w = meta.width; h = meta.height; }
         }
-        return w > 0 && h > 0 ? w / h : null;
+        if (!(w > 0 && h > 0)) return null;
+        return getTurn(cell.dataset.sceneId).r % 2 ? h / w : w / h;
     }
 
     function detectAndApplyOrientation() {
@@ -2886,7 +2978,7 @@
             e.stopPropagation();
             removeScene(key);
         });
-        controls.append(oBtn, removeBtn);
+        controls.append(oBtn, ...makeTurnButtons(cell), removeBtn);
         overlay.append(titleEl);
 
         // A video clip can pause; a GIF can't.
@@ -2960,6 +3052,7 @@
         // queue (two filter slots resolving to the same scene, etc.) is
         // skipped instead of spawning a second cell with the same id.
         const insertCell = (cell, id, idx) => {
+            applyTurn(cell);
             let refCell = null;
             for (let i = idx + 1; i < queue.length; i++) {
                 const nextId = queue[i];
@@ -3292,8 +3385,9 @@
             centerControls.className = 'mv-cell-center-controls';
             centerControls.append(prevBtn, playPauseBtn, nextBtn);
 
-            if (isFilterBacked) controls.append(oBtn, audioBtn, removeBtn);
-            else                controls.append(loopBadge, oBtn, loopBtn, audioBtn, removeBtn);
+            const turnBtns = makeTurnButtons(cell);
+            if (isFilterBacked) controls.append(oBtn, ...turnBtns, audioBtn, removeBtn);
+            else                controls.append(loopBadge, oBtn, loopBtn, ...turnBtns, audioBtn, removeBtn);
             overlay.append(sceneTitleEl, centerControls, controls);
 
             // Volume popup (direct child of cell, not overlay)
