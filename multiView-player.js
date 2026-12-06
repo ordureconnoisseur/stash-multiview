@@ -713,6 +713,36 @@
             wheelPending.delete(id);
             applyWheelSeek(id, video, d);
         }, 150 + extraDelay);
+        const landing = wheelSeekTarget(id, video, pending.delta);
+        if (landing) flashSeekTime(id, landing.target, landing.duration);
+    }
+
+    // Where a skip of `delta` from the playhead lands.
+    function wheelSeekTarget(id, video, delta) {
+        const duration = totalDuration(id, video);
+        if (!duration) return null;
+        let target = Math.max(0, Math.min(duration - 0.5, effectivePlayhead(video, id) + delta));
+        // A looping cell plays a range, so keep a skip inside that range rather
+        // than landing outside it and being snapped back by the loop enforcer.
+        const loop = getLoop(id);
+        if (loop && loop.b > loop.a) target = Math.max(loop.a, Math.min(loop.b - LOOP_EPSILON, target));
+        return { target, duration };
+    }
+
+    // A key or wheel step shows the time it lands on in the seek readout for
+    // a moment, wherever the pointer is. With only A marked it adds how far
+    // past A that is, the length the loop gets if B goes there.
+    const SEEK_FLASH_MS = 1500;
+
+    function flashSeekTime(id, target, duration) {
+        const cell = document.querySelector(`.mv-cell[data-scene-id="${id}"]`);
+        if (!cell || !cell.querySelector('.mv-seek-time')) return;
+        const loop = getLoop(id);
+        const suffix = loop && loop.half && target > loop.a ? ' (A + ' + fmtTime(target - loop.a) + ')' : '';
+        paintSeekTime(cell, cell.getBoundingClientRect(), target / duration, suffix);
+        cell.classList.add('mv-seek-flash');
+        clearTimeout(cell._seekFlashTimer);
+        cell._seekFlashTimer = setTimeout(() => cell.classList.remove('mv-seek-flash'), SEEK_FLASH_MS);
     }
 
     // Point a transcoded cell at a new src without changing whether it is
@@ -748,15 +778,11 @@
     }
 
     function applyWheelSeek(id, video, delta) {
-        const duration = totalDuration(id, video);
-        if (!duration) return;
+        const landing = wheelSeekTarget(id, video, delta);
+        if (!landing) return;
+        const { target, duration } = landing;
 
         const currentSrc = video.getAttribute('src');
-        let target = Math.max(0, Math.min(duration - 0.5, effectivePlayhead(video, id) + delta));
-        // A looping cell plays a range, so keep a skip inside that range rather
-        // than landing outside it and being snapped back by the loop enforcer.
-        const loop = getLoop(id);
-        if (loop && loop.b > loop.a) target = Math.max(loop.a, Math.min(loop.b - LOOP_EPSILON, target));
 
         if (isTranscodeUrl(currentSrc)) {
             seekBases.set(id, target);
@@ -2576,7 +2602,7 @@
 
     // The readout reports the time the cell would seek to. The bar spans the
     // cell, so the cell rect and the bar rect are interchangeable here.
-    function paintSeekTime(cell, rect, rawRatio) {
+    function paintSeekTime(cell, rect, rawRatio, suffix = '') {
         const readout = cell.querySelector('.mv-seek-time');
         if (!readout) return;
         const id = cell.dataset.sceneId;
@@ -2584,7 +2610,7 @@
         const duration = totalDuration(id, video);
         if (!duration) { readout.textContent = ''; return; }
         const ratio = Math.max(0, Math.min(1, rawRatio));
-        readout.textContent = fmtTime(ratio * duration) + ' / ' + fmtTime(duration);
+        readout.textContent = fmtTime(ratio * duration) + ' / ' + fmtTime(duration) + suffix;
         // Cells clip their overflow, so hold the centred bubble far enough in
         // from either edge that it stays whole at 0% and 100%.
         const margin = rect.width ? (readout.offsetWidth / 2 + 4) / rect.width : 0;

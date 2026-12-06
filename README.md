@@ -120,6 +120,8 @@ Both steps are set in **Settings → Seeking**, along with which modifier keys d
 
 The arrow keys step the cell under the cursor and work **while paused**, which is the easy way to line up a loop: pause, walk the playhead onto the frame you want, then press `A` or `B`.
 
+Every step with the keys or the scroll wheel shows the time it lands on above the bar for a moment, wherever the pointer is. Once **A** is marked it also shows how far past A you are, as `(A + 0:31)`, which is how long the loop will be if you press `B` there.
+
 Hold the **all-cells modifier** (**Alt** by default) with the arrow keys or the scroll wheel to move *every* cell by the same amount at once.
 
 > Every cell playing a **transcoded** stream has to re-request it from Stash to move its playhead, so a grid-wide seek asks your server for up to 16 fresh encodes. Repeated presses are collapsed into one seek per cell and the requests are spread out, but stepping around a transcoded grid is never going to feel instant. **Direct Play** makes all of it immediate wherever your files play natively.

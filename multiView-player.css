@@ -418,6 +418,12 @@ html, body {
 }
 .mv-cell.mv-seek-zone .mv-seek-time { opacity: 1; }
 
+/* A key or wheel step flashes the time it lands on, with the pointer anywhere
+   on the cell. Away from the bar the readout is raised over the buttons, and
+   the bar lets the pointer through meanwhile so nothing becomes unclickable. */
+.mv-cell.mv-seek-flash .mv-seek-time { opacity: 1; }
+.mv-cell.mv-seek-flash:not(.mv-seek-zone) .mv-seekbar { z-index: 25; pointer-events: none; }
+
 .mv-seekbar-fill {
     height: 100%;
     width: 100%;
