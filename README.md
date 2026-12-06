@@ -227,7 +227,7 @@ After you take a tile off with **✕**, swap two by dragging, **Roll**, **Shuffl
 - **Swap**: the two tiles change back.
 - **Roll**: the wall goes back to what it was before the roll.
 - **Shuffle**: the tiles that haven't moved on since go back to their old scenes.
-- **O All**: the note says how many scenes got an O, and Undo takes exactly those Os off again, leaving any others the scenes have.
+- **O All**: the note says how many scenes got an O, and Undo takes exactly those Os off again, leaving any others the scenes have. If one was already taken off in Stash, the note says so and takes no other in its place.
 
 The queue is shared with your other tabs and devices, so Undo only changes it while it is still as the action left it. If something else has changed it since, the note says so and leaves it alone.
 
