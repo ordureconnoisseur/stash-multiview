@@ -843,7 +843,7 @@
         if (!newId || !queue.includes(id)) {
             const cell = cellFor(id);
             const s = cell?._mvAuto;
-            if (s) { s.played = 0; s.moving = false; s.next = null; }
+            if (s) { s.played = 0; s.moving = false; s.next = null; s.missed = false; }
             if (auto) return;
             const video = cell?.querySelector('video');
             if (video) seekToStart(id, video);
@@ -2346,7 +2346,7 @@
             bar.className = 'mv-auto-bar';
             cell.appendChild(bar);
             cell._mvAuto = { played: 0, scale: 1 - AUTO_SPREAD / 2 + Math.random() * AUTO_SPREAD,
-                next: null, picking: false, moving: false, bar };
+                next: null, picking: false, missed: false, moving: false, bar };
         }
         return cell._mvAuto;
     }
@@ -2385,7 +2385,8 @@
             const left = Math.max(0, turn - s.played);
             s.bar.style.transform = 'scaleX(' + Math.min(1, s.played / turn).toFixed(4) + ')';
             if (nextBtn) nextBtn.title = `Next video (auto in ${Math.ceil(left)} s)`;
-            if (left <= AUTO_READY_S && !s.next && !s.picking) pickAhead(cell, s);
+            if (left > AUTO_READY_S) s.missed = false;   // a longer setting chosen meanwhile
+            else if (!s.next && !s.picking && !s.missed) pickAhead(cell, s);
             if (left <= 0 && !s.moving) {
                 s.moving = true;
                 advanceFilterCell(id, { auto: true });
@@ -2404,7 +2405,10 @@
         try {
             [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]));
         } finally { s.picking = false; }
-        if (!pick || !cell.isConnected || s.next || queue.includes(pick)) return;
+        // Nothing to go to: don't ask again every tick (a paused tile stays
+        // in its last seconds); the move at the end of the turn looks again.
+        if (!pick) { s.missed = true; return; }
+        if (!cell.isConnected || s.next || queue.includes(pick)) return;
         s.next = pick;
         await loadSceneMeta([pick]);
         if (s.next === pick && cell.isConnected && !scenes[pick]?.noFile) warmUp(pick);
