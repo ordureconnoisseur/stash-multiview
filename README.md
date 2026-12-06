@@ -148,6 +148,10 @@ Filter and roulette cells don't take a loop: their scene changes as they advance
 
 > Looping a **transcoded** stream normally reuses what the browser has already buffered, which costs nothing. If the stream can't seek backwards, the cell has to re-request the transcode at **A** on every pass, and that is rate-limited to avoid hammering your server: a very short loop may overshoot its end slightly. Enabling **Direct Play** in Settings avoids this entirely where your files play natively.
 
+### Play Counts
+
+Scenes you watch on the wall count like they do in Stash's own player: the first play adds a play, and the time each cell spends playing is added to the scene's watch time. Turn off **Settings → Count Plays** to keep the wall out of play counts and history. It never writes a resume point to Stash either way. O counts are separate and always go through.
+
 ### Shortcuts
 
 Every shortcut is **rebindable to a keyboard key _or_ a mouse button**. Open **Settings**, expand the collapsible **Shortcuts** section, click the binding next to an action, then press the key or mouse button you want (middle, right, back, and forward buttons are supported). Backspace clears a binding, Esc cancels.

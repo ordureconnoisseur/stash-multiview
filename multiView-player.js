@@ -978,6 +978,8 @@
             fineModifier: pickModifier(saved.fineModifier, 'shift'),
             // Alt rather than Ctrl by default; Ctrl+wheel is browser zoom.
             allCellsModifier: pickModifier(saved.allCellsModifier, 'alt'),
+            // Off: the wall leaves play counts and watch time alone.
+            countPlays: saved.countPlays ?? true,
             keybinds: mergeKeybinds(saved.keybinds || {})
         };
     }
@@ -1151,6 +1153,32 @@
         });
         volWrap.append(volVal, volSlider);
         volRow.append(volText, volWrap);
+
+        // Count plays row. Off keeps the wall out of play counts, watch time
+        // and history; O counts still go through.
+        const cpRow = document.createElement('div');
+        cpRow.className = 'mv-settings-dp-row';
+        const cpText = document.createElement('div');
+        cpText.className = 'mv-settings-dp-text';
+        const cpLabel = document.createElement('span');
+        cpLabel.className = 'mv-settings-dp-label';
+        cpLabel.textContent = 'Count Plays';
+        const cpDesc = document.createElement('span');
+        cpDesc.className = 'mv-settings-dp-desc';
+        cpDesc.textContent = 'Add plays and watch time to scenes you watch here. Off leaves play counts and history alone.';
+        cpText.append(cpLabel, cpDesc);
+        const cpToggle = document.createElement('input');
+        cpToggle.type = 'checkbox';
+        cpToggle.className = 'mv-toggle';
+        cpToggle.checked = playerSettings.countPlays;
+        cpToggle.addEventListener('change', () => {
+            // Settle the time so far under the old value: sent when
+            // switching off, dropped when switching back on.
+            flushAllTrackers();
+            playerSettings.countPlays = cpToggle.checked;
+            savePlayerSettings();
+        });
+        cpRow.append(cpText, cpToggle);
 
         // Saved A/B loops row. Loops are deliberate work with no expiry, so
         // there has to be one obvious place to wipe them all.
@@ -1392,7 +1420,7 @@
             });
         });
 
-        card.append(header, dpRow, swRow, invRow, volRow, loopRow, seekSection, qualSection, kbSection);
+        card.append(header, dpRow, swRow, invRow, volRow, cpRow, loopRow, seekSection, qualSection, kbSection);
         overlay.appendChild(card);
         overlay.addEventListener('click', e => { if (e.target === overlay) closeSettingsModal(); });
         document.body.appendChild(overlay);
@@ -1521,6 +1549,7 @@
     const ACTIVITY_FLUSH_MS = 10000;
 
     function sceneAddPlay(id) {
+        if (!playerSettings.countPlays) return;
         fetch('/graphql', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1532,6 +1561,7 @@
     }
 
     function sceneSaveActivity(id, playDuration) {
+        if (!playerSettings.countPlays) return;
         fetch('/graphql', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1554,6 +1584,8 @@
 
     function flushTracker(tracker) {
         accumulatePlay(tracker);
+        // Time played while counting was off is never sent later.
+        if (!playerSettings.countPlays) { tracker.accumulated = 0; return; }
         if (tracker.accumulated >= 1) {
             sceneSaveActivity(tracker.sceneId, tracker.accumulated);
             tracker.accumulated = 0;
@@ -1577,7 +1609,7 @@
         const stop = () => { accumulatePlay(tracker); tracker.sessionStart = null; };
         video.addEventListener('play', () => {
             start();
-            if (!tracker.addPlaySent) {
+            if (!tracker.addPlaySent && playerSettings.countPlays) {
                 tracker.addPlaySent = true;
                 sceneAddPlay(id);
             }
