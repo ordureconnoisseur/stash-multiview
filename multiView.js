@@ -27,6 +27,7 @@
         updateLauncher();
         injectFilterBtn();
         injectImageCardButtons();
+        injectImagePageButton();
     }
 
     const MAX_QUEUE = 16;
@@ -429,13 +430,16 @@
         return m && !window.location.pathname.includes('/edit') ? m[1] : null;
     }
 
+    // Like the clip cards' buttons, it comes with picking mode, so browsing
+    // images otherwise costs no lookups.
     function injectImagePageButton() {
         const id = currentImageId();
         let btn = document.getElementById('mv-image-btn');
         // Stash keeps the image page mounted from one image to the next, so
-        // the button can outlive the clip it was made for.
-        const clip = id ? clipStatus.get(id) : false;
-        if (clip === undefined) { lookupClips([id]); return; }
+        // the button can outlive the clip it was made for: it goes until
+        // this image is known to be a clip.
+        const clip = id && getPickingMode() ? clipStatus.get(id) : false;
+        if (clip === undefined) { btn?.remove(); lookupClips([id]); return; }
         if (!clip) { btn?.remove(); return; }
         if (!btn) {
             const toolbar = document.querySelector('.image-toolbar');
