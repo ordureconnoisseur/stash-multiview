@@ -2232,14 +2232,16 @@
         } catch {}
     }
 
-    // O All. A scene's O goes in at a time of our own (to the second), so
-    // Undo takes back exactly that one with sceneDeleteO, not just the
-    // latest. A clip's O is a plain count: Undo takes one off.
+    // O All. A scene's O goes in at a time of our own: Stash keeps O times
+    // in UTC to the second (as "2026-11-25T21:57:21Z") and sceneDeleteO
+    // with a time deletes one O at exactly that time, so Undo takes back
+    // that O and not just the latest. A clip's O is a plain count: Undo
+    // takes one off.
     async function incrementAllO() {
         const at = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
         const ids = queue.filter(id => !scenes[id]?.noFile);
-        const ok = await Promise.all(ids.map(id => changeO(id, at, 1)));
-        const done = ids.filter((id, i) => ok[i]);
+        const added = await Promise.all(ids.map(id => changeO(id, at, 1)));
+        const done = ids.filter((id, i) => added[i].ok);
         if (!done.length) return;
         const clips = done.filter(isImageKey).length, sceneCount = done.length - clips;
         const what = [
@@ -2247,35 +2249,79 @@
             clips ? `${clips} clip${clips === 1 ? '' : 's'}` : '',
         ].filter(Boolean).join(' and ');
         showUndo(`O counted on ${what}.`, async () => {
-            const back = await Promise.all(done.map(id => changeO(id, at, -1)));
-            const n = back.filter(Boolean).length;
-            return n === done.length ? 'Those Os are taken back.'
-                : n ? `${n} of ${done.length} Os taken back. Stash did not answer for the rest.` : UNDO_FAILED;
+            const back = await takeBackOs(done, at);
+            const ok = back.filter(b => b.ok).length;
+            const gone = back.filter(b => b.gone).length;
+            if (ok === done.length) return 'Those Os are taken back.';
+            if (!ok && !gone) return UNDO_FAILED;
+            const parts = [`${ok} of ${done.length} Os taken back.`];
+            if (gone) parts.push(gone === 1 ? 'One was already gone.' : `${gone} were already gone.`);
+            if (done.length - ok - gone) parts.push('Stash did not answer for the rest.');
+            return parts.join(' ');
         });
     }
 
-    // One O on (+1) or off (-1), at time `at`. True when Stash took it.
-    async function changeO(id, at, by) {
+    // Undo for O All. What each has now comes first, in one request: an O
+    // taken off in Stash since is reported gone and left, rather than
+    // taking another in its place. A clip's O has no time, so for a clip
+    // that is all that can be told: whether it has one to take.
+    async function takeBackOs(ids, at) {
+        const fields = ids.map((id, i) => isImageKey(id)
+            ? `n${i}: findImage(id: "${imageIdOf(id)}") { o_counter }`
+            : `n${i}: findScene(id: "${id}") { o_history }`);
+        let now = null;
+        try {
+            const res = await fetch('/graphql', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query: `{ ${fields.join(' ')} }` })
+            });
+            now = (await res.json())?.data || null;
+        } catch {}
+        if (!now) return ids.map(() => ({ ok: false }));
+        return Promise.all(ids.map((id, i) => {
+            const it = now['n' + i];
+            const has = isImageKey(id) ? it?.o_counter
+                : (it?.o_history || []).filter(t => Date.parse(t) === Date.parse(at)).length;
+            if (has > 0) return changeO(id, at, -1, has);
+            const count = isImageKey(id) ? it?.o_counter : it?.o_history?.length;
+            if (typeof count === 'number') showOCount(id, count);   // as Stash has it now
+            return { ok: false, gone: true };
+        }));
+    }
+
+    function showOCount(id, count) {
+        if (scenes[id]) scenes[id].oCount = count;
+        const span = cellFor(id)?.querySelector('.mv-o-btn span');
+        if (span) span.textContent = count;
+    }
+
+    // One O on (by 1) or off (by -1), at time `at`. `ok`: Stash took it.
+    // Taking one off counts only if one went: fewer Os at our time in the
+    // scene's history than `had`, or a clip's count below `had`. `gone`:
+    // Stash answered, but there was no such O to take.
+    async function changeO(id, at, by, had) {
         const image = isImageKey(id);
         const field = image ? (by > 0 ? 'imageIncrementO' : 'imageDecrementO') : (by > 0 ? 'sceneAddO' : 'sceneDeleteO');
         const query = image
             ? `mutation($id: ID!) { ${field}(id: $id) }`
-            : `mutation($id: ID!, $times: [Timestamp!]) { ${field}(id: $id, times: $times) { count } }`;
+            : `mutation($id: ID!, $times: [Timestamp!]) { ${field}(id: $id, times: $times) { count history } }`;
+        let value;
         try {
             const res = await fetch('/graphql', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ query, variables: image ? { id: imageIdOf(id) } : { id: String(id), times: [at] } })
             });
-            const data = await res.json();
-            const value = data?.data?.[field];
-            const count = image ? value : value?.count;
-            if (count == null) return false;
-            if (scenes[id]) scenes[id].oCount = count;
-            const span = cellFor(id)?.querySelector('.mv-o-btn span');
-            if (span) span.textContent = count;
-            return true;
-        } catch { return false; }
+            value = (await res.json())?.data?.[field];
+        } catch { return { ok: false }; }
+        const count = image ? value : value?.count;
+        if (typeof count !== 'number') return { ok: false };
+        showOCount(id, count);
+        // How many Os the scene has at our time.
+        const atOurs = () => (value.history || []).filter(t => Date.parse(t) === Date.parse(at)).length;
+        if (by > 0) return { ok: true };
+        const went = image ? count < had : atOurs() < had;
+        return went ? { ok: true } : { ok: false, gone: true };
     }
 
     // ── Play tracking ───────────────────────────────────────────────────────
