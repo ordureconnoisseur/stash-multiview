@@ -574,6 +574,22 @@
         return p;
     }
 
+    // Where a list slot has got to before a pick (`at`), so a pick that
+    // isn't used can give its place back; null for other slots. The caller
+    // notes where the pick left it (`left`).
+    function listMark(item) {
+        if (!isListFilter(item?.filter)) return null;
+        const key = JSON.stringify(item.filter);
+        return { key, at: listCursor.get(key), left: undefined };
+    }
+
+    // Back to the mark, unless another pick has moved the list on since.
+    function listRewind(mark) {
+        if (!mark || listCursor.get(mark.key) !== mark.left) return;
+        if (mark.at === undefined) listCursor.delete(mark.key);
+        else listCursor.set(mark.key, mark.at);
+    }
+
     async function resolveListScenes(f, count, exclude) {
         const key = JSON.stringify(f);
         let at = listCursor.has(key) ? listCursor.get(key) : Math.max(0, f.from | 0);
@@ -2404,14 +2420,18 @@
         const item = filterBackedCells.get(id);
         if (!item) return;
         s.picking = true;
+        const mark = listMark(item);
         let pick;
         try {
             [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]));
         } finally { s.picking = false; }
+        if (mark) mark.left = listCursor.get(mark.key);
         // Nothing to go to: don't ask again every tick (a paused tile stays
         // in its last seconds); the move at the end of the turn looks again.
         if (!pick) { s.missed = true; return; }
-        if (!cell.isConnected || s.next || queue.includes(pick)) return;
+        // Not wanted after all: a list gets the place back, so the scene
+        // isn't skipped.
+        if (!cell.isConnected || s.next || queue.includes(pick)) { listRewind(mark); return; }
         s.next = pick;
         await loadSceneMeta([pick]);
         if (s.next === pick && cell.isConnected && !scenes[pick]?.noFile) warmUp(pick);
