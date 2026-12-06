@@ -709,6 +709,180 @@
         return last;   // fewer such slots than expected (queue changed): drop the last
     }
 
+    // ── What a moving tile follows ──────────────────────────────────────
+    // A moving tile's label leads with its source: "Anna", "Tag: Outdoor",
+    // "List: Outdoor, newest first", "Random", "Search: beach". The scene
+    // title comes second. Names of performers, tags, studios and groups come
+    // from one query per render for every id not yet known, and are kept
+    // (localStorage) for next time. Criteria from a page's filter carry
+    // their own labels, so they need no lookup.
+    const NAMES_KEY = 'mv.entityNames';
+    const NAMES_MAX = 400;
+    const NAME_QUERY = { performer: 'findPerformer', tag: 'findTag', studio: 'findStudio', group: 'findGroup' };
+    const entityNames = (() => {
+        try { return new Map(Object.entries(JSON.parse(localStorage.getItem(NAMES_KEY) || '{}'))); }
+        catch { return new Map(); }
+    })();
+    const namesAsked = new Set();   // asked for (or being fetched) this visit
+    const namesWanted = new Set();
+    let namesTimer = null;
+
+    function rememberName(kind, id, name) {
+        const k = kind + ':' + id;
+        if (!name || entityNames.get(k) === name) return;
+        entityNames.delete(k);
+        entityNames.set(k, name);
+        while (entityNames.size > NAMES_MAX) entityNames.delete(entityNames.keys().next().value);
+        try { localStorage.setItem(NAMES_KEY, JSON.stringify(Object.fromEntries(entityNames))); } catch {}
+    }
+
+    // The name if known. If not, it is fetched with the others this render
+    // wants, and the labels redrawn when it comes.
+    function entityName(kind, id) {
+        id = String(id);
+        const k = kind + ':' + id;
+        const hit = entityNames.get(k);
+        if (hit) return hit;
+        if (NAME_QUERY[kind] && /^\d+$/.test(id) && !namesAsked.has(k)) {
+            namesAsked.add(k);
+            namesWanted.add(k);
+            if (!namesTimer) namesTimer = setTimeout(fetchNames, 0);
+        }
+        return null;
+    }
+
+    async function fetchNames() {
+        namesTimer = null;
+        const keys = [...namesWanted];
+        namesWanted.clear();
+        if (!keys.length) return;
+        const fields = keys.map((k, i) => {
+            const [kind, id] = k.split(':');
+            return `n${i}: ${NAME_QUERY[kind]}(id: "${id}") { name }`;
+        });
+        try {
+            const r = await fetch('/graphql', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query: `{ ${fields.join(' ')} }` })
+            });
+            const j = await r.json();
+            keys.forEach((k, i) => {
+                const name = j?.data?.['n' + i]?.name;
+                if (name) { const [kind, id] = k.split(':'); rememberName(kind, id, name); }
+            });
+        } catch {
+            // Asked again on a later render, not in a loop.
+            setTimeout(() => keys.forEach(k => namesAsked.delete(k)), 30000);
+            return;
+        }
+        refreshSourceLabels();
+    }
+
+    function refreshSourceLabels() {
+        for (const cell of document.querySelectorAll('#mv-grid > .mv-cell')) {
+            const label = cell.querySelector('.mv-filter-label');
+            const item = filterBackedCells.get(cell.dataset.sceneId);
+            if (label && item) label.textContent = sourceLabel(item);
+        }
+    }
+
+    // Criteria with no name of their own, in a word or two.
+    const CRITERION_WORDS = {
+        rating100: 'Rating', o_counter: 'O count', play_count: 'Play count', play_duration: 'Watch time',
+        duration: 'Duration', resolution: 'Resolution', orientation: 'Orientation', organized: 'Organized',
+        date: 'Date', created_at: 'Added', interactive: 'Interactive', file_count: 'File count',
+        performer_count: 'Performer count', tag_count: 'Tag count', last_played_at: 'Last played',
+        path: 'Path', title: 'Title', framerate: 'Frame rate', bitrate: 'Bitrate', video_codec: 'Codec',
+    };
+
+    // The parts of a filter, each { kind, name }.
+    function filterParts(f) {
+        const parts = [];
+        const add = (kind, name) => { if (name) parts.push({ kind, name }); };
+        if (f.performerId) add('performer', entityName('performer', f.performerId) || 'Performer');
+        if (f.tagId) add('tag', entityName('tag', f.tagId) || '...');
+        if (f.studioId) add('studio', entityName('studio', f.studioId) || '...');
+        if (f.groupId) add('group', entityName('group', f.groupId) || '...');
+        for (const raw of (f.c || [])) {
+            if (raw === UNPLAYED_C) { add('other', 'Unplayed'); continue; }
+            let c;
+            try { c = parseCParam(raw); } catch { continue; }
+            const kind = { performers: 'performer', tags: 'tag', studios: 'studio', groups: 'group', movies: 'group' }[c.type];
+            const labels = (c.value?.items || []).map(i => i.label).filter(Boolean);
+            if (kind && labels.length && c.modifier !== 'EXCLUDES') {
+                add(kind, labels.length > 2 ? `${labels.slice(0, 2).join(', ')} +${labels.length - 2}` : labels.join(', '));
+            } else {
+                add('other', CRITERION_WORDS[c.type] || String(c.type || 'Filter').replace(/_/g, ' '));
+            }
+        }
+        if (f.q) add('search', f.q);
+        return parts;
+    }
+
+    // `bare`: names alone, as for a page's name ("Outdoor"); otherwise each
+    // says what it is ("Tag: Outdoor"), a performer's name excepted.
+    function filterName(f, bare) {
+        const parts = filterParts(f);
+        if (bare && !parts.some(p => p.kind !== 'other')) return parts.length ? 'Filtered scenes' : '';
+        const shown = (bare ? parts.filter(p => p.kind !== 'other') : parts).map(p => {
+            if (bare) return p.kind === 'search' ? `"${p.name}"` : p.name;
+            return p.kind === 'tag' ? `Tag: ${p.name}`
+                : p.kind === 'studio' ? `Studio: ${p.name}`
+                : p.kind === 'group' ? `Group: ${p.name}`
+                : p.kind === 'search' ? `Search: ${p.name}`
+                : p.kind === 'other' && parts.length === 1 ? `Filter: ${p.name}`
+                : p.name;
+        });
+        return shown.slice(0, 2).join(' · ') + (shown.length > 2 ? ` +${shown.length - 2}` : '');
+    }
+
+    // [ascending, descending] in words.
+    const SORT_WORDS = {
+        date: ['oldest first', 'newest first'],
+        created_at: ['first added', 'last added'],
+        updated_at: ['least recently updated', 'last updated'],
+        title: ['A to Z', 'Z to A'],
+        path: ['by path', 'by path, Z to A'],
+        rating: ['lowest rated first', 'top rated first'],
+        play_count: ['least played', 'most played'],
+        o_counter: ['fewest Os', 'most Os'],
+        duration: ['shortest first', 'longest first'],
+        filesize: ['smallest first', 'largest first'],
+        file_mod_time: ['oldest files first', 'newest files first'],
+        last_played_at: ['played longest ago', 'last played'],
+        last_o_at: ['O longest ago', 'last O first'],
+        play_duration: ['least watched', 'most watched'],
+        resume_time: ['least watched', 'most watched'],
+        performer_count: ['fewest performers', 'most performers'],
+        tag_count: ['fewest tags', 'most tags'],
+        bitrate: ['lowest bitrate', 'highest bitrate'],
+        framerate: ['lowest frame rate', 'highest frame rate'],
+        group_scene_number: ['in scene order', 'scene order, reversed'],
+        scene_index: ['in scene order', 'scene order, reversed'],
+        studio: ['by studio', 'by studio, Z to A'],
+        code: ['by code', 'by code, Z to A'],
+        interactive_speed: ['slowest first', 'fastest first'],
+    };
+
+    function sortWords(sort, dir) {
+        if (/^random/.test(sort)) return 'random order';
+        const w = SORT_WORDS[sort];
+        const desc = dir === 'DESC';
+        return w ? w[desc ? 1 : 0] : `${String(sort).replace(/_/g, ' ')}, ${desc ? 'descending' : 'ascending'}`;
+    }
+
+    // A roll's tiles say "Random" (the marker), as does an empty filter.
+    function sourceLabel(item) {
+        const f = item?.filter || {};
+        if (isListFilter(f)) return `List: ${filterName(f, true) || 'Scenes'}, ${sortWords(f.sort, f.dir)}`;
+        if (item.roll || !Object.keys(f).length) {
+            const pick = filterName({ performerId: f.performerId, tagId: f.tagId }, true);
+            const unplayed = (f.c || []).includes(UNPLAYED_C) ? ', unplayed' : '';
+            return (pick ? `Random: ${pick}` : 'Random') + unplayed;
+        }
+        return filterName(f, false) || 'Filter';
+    }
+
     function removeScene(id) {
         id = String(id);
         const idx = queue.indexOf(id);
@@ -3063,6 +3237,7 @@
     async function addMoreOf(id, kind, entity) {
         const filter = kind === 'performer' ? { performerId: entity.id } : { tagId: entity.id };
         const item = { type: 'filter', filter };
+        rememberName(kind, entity.id, entity.name);
         const [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]), { strict: true });
         if (!pick) return `No scenes of ${entity.name} that aren't on the wall already.`;
         const idx = queue.indexOf(id);
@@ -3779,12 +3954,7 @@
         }
 
         empty.style.display = 'none';
-        const clipCount = queue.filter(isImageKey).length;
-        const sceneCount = queue.length - clipCount;
-        titleEl.textContent = [
-            sceneCount ? `${sceneCount} scene${sceneCount > 1 ? 's' : ''}` : '',
-            clipCount ? `${clipCount} clip${clipCount > 1 ? 's' : ''}` : '',
-        ].filter(Boolean).join(', ');
+        titleEl.textContent = `${queue.length} tile${queue.length > 1 ? 's' : ''}`;
 
         const layout = autoLayout(queue.length);
         grid.className = 'layout-' + layout;
@@ -4042,12 +4212,15 @@
             sceneTitleEl.target = '_blank';
             sceneTitleEl.rel = 'noopener';
             if (isFilterBacked) {
-                const f = filterBackedCells.get(id)?.filter || {};
+                // The source first, the scene second and smaller.
                 const label = document.createElement('span');
                 label.className = 'mv-filter-label';
-                label.textContent = isListFilter(f) ? 'List: ' : Object.keys(f).length ? 'Filter: ' : 'Random: ';
-                sceneTitleEl.appendChild(label);
-                sceneTitleEl.appendChild(document.createTextNode(scenes[id]?.title || id));
+                label.textContent = sourceLabel(filterBackedCells.get(id));
+                const scene = document.createElement('span');
+                scene.className = 'mv-cell-scene';
+                scene.textContent = scenes[id]?.title || id;
+                sceneTitleEl.classList.add('mv-cell-title--source');
+                sceneTitleEl.append(label, scene);
             } else {
                 sceneTitleEl.textContent = scenes[id]?.title || id;
             }
@@ -4520,7 +4693,10 @@
     async function loadRoulette(count, mode, want) {
         const adding = mode === 'add';
         const filter = rouletteFilter(want);
-        const item = { type: 'filter', filter };
+        // `roll` tells a roll's tiles from More of ones with the same filter.
+        const item = { type: 'filter', filter, roll: true };
+        if (want.performer?.name) rememberName('performer', want.performer.id, want.performer.name);
+        if (want.tag?.name) rememberName('tag', want.tag.id, want.tag.name);
         const pinned = queue.filter(id => !filterBackedCells.has(id));
         const n = Math.min(count, rouletteRoom(adding));
         if (n <= 0) return 'The wall is full (16). Remove a tile to add more.';
@@ -4531,7 +4707,7 @@
             return what ? `No ${unplayed}scenes of ${what} that aren't on the wall already.`
                 : `No ${unplayed}scenes that aren't on the wall already.`;
         }
-        const slot = () => ({ type: 'filter', filter: JSON.parse(JSON.stringify(filter)) });
+        const slot = () => ({ type: 'filter', filter: JSON.parse(JSON.stringify(filter)), roll: true });
         if (adding) {
             queue = [...queue, ...ids];
             // Matching slots appended to config (RMW), so a reload brings

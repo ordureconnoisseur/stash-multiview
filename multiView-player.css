@@ -77,6 +77,19 @@ html, body {
     color: #ddd;
     flex: 1;
     min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* A phone: the back link keeps its arrow, the buttons close up, so every
+   button stays on screen. */
+@media (max-width: 520px) {
+    #mv-topbar { gap: 4px; padding: 0 6px; }
+    #mv-back-btn { font-size: 0; gap: 0; padding: 6px; }
+    #mv-topbar .mv-topbar-sep { display: none; }
+    .mv-topbar-icon-btn { width: 28px; }
+    #mv-auto-btn { padding: 0 5px; }
 }
 
 .mv-topbar-icon-btn {
@@ -497,6 +510,20 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
 .mv-filter-label {
     color: var(--mv-accent);
     font-weight: 700;
+}
+
+/* A moving tile: its source on the first line, the scene under it,
+   smaller and dimmer. One line each. */
+.mv-cell-title--source { display: flex; flex-direction: column; -webkit-line-clamp: unset; }
+.mv-cell-title--source > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.mv-cell-scene {
+    font-size: 10px;
+    font-weight: 500;
+    opacity: 0.75;
 }
 
 .mv-o-btn {
