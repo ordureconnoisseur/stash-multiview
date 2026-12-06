@@ -755,6 +755,8 @@
         const picked = selectedSceneIds();
         // Open the tab now, while the click still allows it, and point it at
         // the player once the queue is written, so it opens on the new one.
+        // Blocked, there's no tab, and no opening one after the waits
+        // either: the note has a link to the player instead.
         const tab = window.open('', '_blank');
         let items, note, previous;
         try {
@@ -777,25 +779,35 @@
         }
         reflectQueue(items);
         const url = PLAYER_URL + '?t=' + Date.now();
-        if (tab) tab.location.href = url; else window.open(url, '_blank');
+        if (tab) tab.location.href = url;
         const replaced = previous.length && JSON.stringify(previous) !== JSON.stringify(items) ? previous : null;
         showPlayListToast(replaced
             ? `${note} It replaced the ${previous.length} item${previous.length === 1 ? '' : 's'} queued before.`
-            : note, { previous: replaced, written: items });
+            : note, { previous: replaced, written: items, openUrl: tab ? null : url });
     }
 
     let toastTimer = 0;
     // `previous`: the queue Undo puts back, but only over `written`, the
     // queue Play this list wrote: a queue changed since (in the player, or
-    // another tab) is left as it is.
-    function showPlayListToast(text, { previous, written }) {
+    // another tab) is left as it is. `openUrl`: the browser blocked the
+    // player's tab, so the note links to it and stays until closed.
+    function showPlayListToast(text, { previous, written, openUrl }) {
         document.getElementById('mv-toast')?.remove();
         clearTimeout(toastTimer);
         const toast = document.createElement('div');
         toast.id = 'mv-toast';
         const msg = document.createElement('span');
-        msg.textContent = text;
+        msg.textContent = openUrl ? text + ' The browser blocked the new tab.' : text;
         toast.appendChild(msg);
+        if (openUrl) {
+            const open = document.createElement('a');
+            open.className = 'mv-toast-open';
+            open.href = openUrl;
+            open.target = '_blank';
+            open.textContent = 'Open Multiview';
+            open.addEventListener('click', () => open.remove());
+            toast.appendChild(open);
+        }
         if (previous) {
             const undo = document.createElement('button');
             undo.type = 'button';
@@ -822,7 +834,7 @@
         close.addEventListener('click', () => toast.remove());
         toast.appendChild(close);
         document.body.appendChild(toast);
-        toastTimer = setTimeout(() => toast.remove(), 10000);
+        if (!openUrl) toastTimer = setTimeout(() => toast.remove(), 10000);
     }
 
     // ?"??"? SVG icon ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?

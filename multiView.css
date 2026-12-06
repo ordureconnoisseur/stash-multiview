@@ -70,7 +70,8 @@ body:not(.mv-picking-mode) .mv-add-btn {
     font-size: 13px;
 }
 
-.mv-toast-undo {
+.mv-toast-undo,
+.mv-toast-open {
     flex-shrink: 0;
     padding: 5px 12px;
     background: var(--mv-accent);
@@ -81,7 +82,11 @@ body:not(.mv-picking-mode) .mv-add-btn {
     cursor: pointer;
 }
 
-.mv-toast-undo:hover { background: var(--mv-accent-hover); }
+.mv-toast-open,
+.mv-toast-open:hover { color: #fff; text-decoration: none; }
+
+.mv-toast-undo:hover,
+.mv-toast-open:hover { background: var(--mv-accent-hover); }
 
 .mv-toast-close {
     flex-shrink: 0;
