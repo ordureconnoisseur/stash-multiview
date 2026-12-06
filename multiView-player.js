@@ -1323,6 +1323,15 @@
             flushAllTrackers();
             playerSettings.countPlays = cpToggle.checked;
             savePlayerSettings();
+            // A tile that started while it was off had its play skipped,
+            // and one that goes on playing (or loops) fires no new `play`.
+            if (playerSettings.countPlays) {
+                for (const tracker of playTrackers.values()) {
+                    if (tracker.sessionStart == null || tracker.addPlaySent) continue;
+                    tracker.addPlaySent = true;
+                    sceneAddPlay(tracker.sceneId);
+                }
+            }
         });
         cpRow.append(cpText, cpToggle);
 
