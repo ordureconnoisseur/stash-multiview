@@ -236,14 +236,17 @@
         catch { return []; }
     }
 
+    // Throws when Stash refused the write, so no caller takes it as done.
     async function writeConfigQueue(q) {
-        await fetch('/graphql', {
+        const r = await fetch('/graphql', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 query: 'mutation($input: Map!) { configurePlugin(plugin_id: "multiView", input: $input) }',
                 variables: { input: { queue: JSON.stringify(q) } }
             })
         });
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j || j.errors?.length) throw new Error('multiView: config write failed');
     }
 
     // Number of in-flight config writes — the poll skips while > 0 so it
