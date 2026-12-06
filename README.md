@@ -57,7 +57,7 @@ On the scenes list, and on the Scenes tab of a performer, studio, tag or group, 
 - **Scenes ticked** with Stash's checkboxes play as they are, up to 16. The button shows how many.
 - **Nothing ticked**: the wall gets as many cells as Roulette's count, playing this list in its own order (your search, filters and sort, even a random sort), starting with the first scene on the page you are on. Each cell that moves on takes the next scene down the list, and at the end it goes round to the top. These cells are labelled **List:** in the player.
 
-It **replaces** the queue. A note at the bottom of the page says how many items it replaced, with **Undo** to put them back.
+It **replaces** the queue. A note at the bottom of the page says how many items it replaced, with **Undo** to put them back. Undo leaves the queue alone if it has changed since (a cell removed in the player, say). If the browser blocks the player's new tab, the note has an **Open Multiview** link instead.
 
 ### Roulette Mode
 
