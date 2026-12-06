@@ -33,29 +33,46 @@ body:not(.mv-picking-mode) .mv-add-btn {
     position: relative;
     display: inline-flex;
     align-items: center;
+    gap: 6px;
+    white-space: nowrap;
 }
 
 .mv-play-list-btn svg {
     width: 15px;
     height: 15px;
+    flex-shrink: 0;
     vertical-align: -0.125em;
 }
 
-.mv-play-list-count {
-    position: absolute;
-    top: 1px;
-    right: 2px;
-    font-size: 8px;
-    font-weight: 700;
+.mv-play-list-label {
+    font-size: 13px;
+    font-weight: 600;
     line-height: 1;
-    color: var(--mv-accent);
 }
 
+/* Scenes ticked: how many will play. */
+.mv-play-list-count {
+    min-width: 16px;
+    padding: 2px 4px;
+    border-radius: 8px;
+    background: var(--mv-accent);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+}
+
+/* A narrow toolbar keeps the mark alone. */
+@media (max-width: 576px) {
+    .mv-play-list-label { display: none; }
+}
+
+/* Bottom right, by the queue launcher (placeToast moves it clear of it). */
 #mv-toast {
     position: fixed;
     bottom: 24px;
-    left: 50%;
-    transform: translateX(-50%);
+    right: 24px;
     z-index: 10000;
     display: flex;
     align-items: center;

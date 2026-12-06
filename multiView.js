@@ -180,7 +180,7 @@
     function addFilterSlot() {
         const f = parseCurrentFilter();
         if (!f) return;
-        if (getQueue().length >= MAX_QUEUE) { alert('Maximum 16 items in the multiview queue.'); return; }
+        if (getQueue().length >= MAX_QUEUE) { alert('The Multiview wall is full: 16 tiles at most.'); return; }
         // Read-modify-write config so a concurrent change isn't clobbered.
         mutateConfigQueue(items => {
             if (items.length >= MAX_QUEUE) return null;
@@ -197,7 +197,7 @@
         id = String(id);
         const q0 = getQueue();
         const want = !q0.includes(id);   // intent = the inverse of what the user saw
-        if (want && q0.length >= MAX_QUEUE) { alert('Maximum 16 items in the multiview queue.'); return; }
+        if (want && q0.length >= MAX_QUEUE) { alert('The Multiview wall is full: 16 tiles at most.'); return; }
         // Optimistic cache flip for instant button feedback.
         const q = q0.slice();
         if (want) q.push(id); else { const i = q.indexOf(id); if (i >= 0) q.splice(i, 1); }
@@ -221,7 +221,7 @@
         id = String(id);
         const q0 = getQueue();
         const want = !hasImage(q0, id);
-        if (want && q0.length >= MAX_QUEUE) { alert('Maximum 16 items in the multiview queue.'); return; }
+        if (want && q0.length >= MAX_QUEUE) { alert('The Multiview wall is full: 16 tiles at most.'); return; }
         const dropImage = items => items.filter(it => !(isImageEntry(it) && String(it.id) === id));
         reflectQueue(want ? [...q0, imageEntry(id)] : dropImage(q0));
         mutateConfigQueue(items => {
@@ -560,8 +560,8 @@
             badge.remove();
         }
         btn.title = count > 0
-            ? `Add another slot for this filter (${count} already queued)`
-            : 'Add current search as filter card';
+            ? `Add another moving tile for this filter (${count} on the wall)`
+            : 'Add this search to Multiview as a moving tile';
         btn.classList.toggle('mv-filter-has-slots', count > 0);
     }
 
@@ -633,8 +633,6 @@
     // starting at the top of the page on screen, every cell moving on down
     // the list. Either way it replaces the queue; a note says so, with Undo.
     const ROULETTE_COUNT_KEY = 'stash-multiview-roulette-count';
-    // Three tiles of a wall and a play triangle: not Stash's own Play.
-    const PLAY_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="8" height="8" rx="2"/><rect x="13.5" y="2.5" width="8" height="8" rx="2"/><rect x="2.5" y="13.5" width="8" height="8" rx="2"/><path d="M14.5 13.8v7.4a.6.6 0 0 0 .9.5l5.9-3.7a.6.6 0 0 0 0-1l-5.9-3.7a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg>`;
 
     // The entity of a bare entity page (/performers/2), whose first tab is
     // its scenes; parseCurrentFilter covers /performers/2/scenes.
@@ -709,17 +707,18 @@
 
     function playListTitle() {
         const picked = selectedSceneIds().length;
-        if (picked) {
-            const n = Math.min(picked, MAX_QUEUE);
-            return `Play the ${n === picked ? '' : 'first 16 of the '}${picked} selected scene${picked === 1 ? '' : 's'} in Multiview. Replaces the queue.`;
-        }
-        const n = listCount();
-        return `Play this list in Multiview: ${n} cell${n === 1 ? '' : 's'}, from the top of this page, moving on down the list. Replaces the queue.`;
+        if (picked > MAX_QUEUE) return `Play the first ${MAX_QUEUE} of ${picked} ticked scenes in Multiview (replaces the queue)`;
+        if (picked) return `Play ${picked} ticked scene${picked === 1 ? '' : 's'} in Multiview (replaces the queue)`;
+        return 'Play this list in Multiview (replaces the queue)';
     }
 
     function updatePlayListBtn(btn) {
         const picked = selectedSceneIds().length;
-        btn.title = playListTitle();
+        const title = playListTitle();
+        if (btn.title !== title) {
+            btn.title = title;
+            btn.setAttribute('aria-label', title);
+        }
         let badge = btn.querySelector('.mv-play-list-count');
         if (picked) {
             if (!badge) { badge = document.createElement('span'); badge.className = 'mv-play-list-count'; btn.appendChild(badge); }
@@ -741,7 +740,9 @@
             btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'btn btn-secondary mv-play-list-btn';
-            btn.innerHTML = PLAY_ICON_SVG;
+            // The Multiview mark and its name: not a grid like a display
+            // mode or the picking toggle, and no triangle like Stash's Play.
+            btn.innerHTML = GRID_ICON_SVG + '<span class="mv-play-list-label">Multiview</span>';
             btn.addEventListener('click', e => {
                 e.preventDefault();
                 playThisList();
@@ -763,12 +764,12 @@
             if (picked.length) {
                 items = picked.slice(0, MAX_QUEUE);
                 note = picked.length > MAX_QUEUE
-                    ? `Playing the first ${MAX_QUEUE} of ${picked.length} selected scenes.`
-                    : `Playing ${picked.length} selected scene${picked.length === 1 ? '' : 's'}.`;
+                    ? `Playing the first ${MAX_QUEUE} of ${picked.length} ticked scenes in Multiview.`
+                    : `Playing ${picked.length} ticked scene${picked.length === 1 ? '' : 's'} in Multiview.`;
             } else {
                 const slot = currentListSlot(await fetchUiConfig());
                 items = Array.from({ length: listCount() }, () => ({ type: 'filter', filter: JSON.parse(JSON.stringify(slot)) }));
-                note = 'Playing this list.';
+                note = `Playing this list in Multiview on ${items.length} moving tile${items.length === 1 ? '' : 's'}.`;
             }
             previous = await fetchConfigQueue();
             await writeConfigQueue(items);
@@ -782,7 +783,7 @@
         if (tab) tab.location.href = url;
         const replaced = previous.length && JSON.stringify(previous) !== JSON.stringify(items) ? previous : null;
         showPlayListToast(replaced
-            ? `${note} It replaced the ${previous.length} item${previous.length === 1 ? '' : 's'} queued before.`
+            ? `${note} They replaced the ${previous.length} tile${previous.length === 1 ? '' : 's'} on the wall before.`
             : note, { previous: replaced, written: items, openUrl: tab ? null : url });
     }
 
@@ -834,7 +835,23 @@
         close.addEventListener('click', () => toast.remove());
         toast.appendChild(close);
         document.body.appendChild(toast);
+        placeToast(toast);
         if (!openUrl) toastTimer = setTimeout(() => toast.remove(), 10000);
+    }
+
+    // Bottom right, by the queue launcher: to its left when both fit on
+    // the line, else above it. Clear of the list's toolbar either way.
+    function placeToast(toast) {
+        // Fixed, so it has no offsetParent: hidden (Refract hides it) shows as no size.
+        const r = document.getElementById('mv-launcher')?.getBoundingClientRect();
+        if (!r || !r.width) return;
+        const gap = 10;
+        if (r.left - gap - toast.offsetWidth >= 16) {
+            toast.style.right = (window.innerWidth - r.left + gap) + 'px';
+            toast.style.bottom = (window.innerHeight - r.bottom) + 'px';
+        } else {
+            toast.style.bottom = (window.innerHeight - r.top + gap) + 'px';
+        }
     }
 
     // ?"??"? SVG icon ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?
