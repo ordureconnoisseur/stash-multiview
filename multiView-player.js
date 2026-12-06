@@ -31,6 +31,8 @@
     // Hide the hover overlay/controls and the cursor after the pointer sits
     // still this long, like a video player. Any movement restores them.
     const IDLE_HIDE_MS = 2500;
+    // Auto Next's choices, in seconds of play (0: off).
+    const AUTO_CHOICES = [0, 30, 60, 120, 300];
 
     const PROGRESS_KEY = 'stash-multiview-progress';
     const PROGRESS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -722,21 +724,39 @@
         detectAndApplyOrientation();
     }
 
-    async function advanceFilterCell(id) {
+    const advancing = new Set();   // tiles moving on now
+
+    function cellFor(id) {
+        return document.querySelector(`#mv-grid > .mv-cell[data-scene-id="${id}"]`);
+    }
+
+    // `auto`: Auto Next's turn ran out (see autoTick).
+    async function advanceFilterCell(id, { auto = false } = {}) {
         const filterItem = filterBackedCells.get(id);
-        if (!filterItem) return;
-        // Another match that isn't on the wall already (that would merge two
-        // tiles into one). A shuffle moves every tile at once, so another
+        if (!filterItem || advancing.has(id)) return;
+        advancing.add(id);
+        try { await moveOn(id, filterItem, auto); }
+        finally { advancing.delete(id); }
+    }
+
+    async function moveOn(id, filterItem, auto) {
+        // The scene Auto Next picked and got ready ahead, if it's still free.
+        // Else another match that isn't on the wall already (that would merge
+        // two tiles into one). A shuffle moves every tile at once, so another
         // tile may have taken this pick meanwhile: look again. None left:
-        // this one starts over.
-        let newId = null;
+        // this one starts over, or with Auto, plays on for another turn.
+        const ahead = cellFor(id)?._mvAuto?.next;
+        let newId = ahead && !queue.includes(ahead) ? ahead : null;
         for (let tries = 0; tries < 3 && !newId; tries++) {
-            const [pick] = await resolveFilterScenes(filterItem, 1, new Set([...queue, id]));
+            const [pick] = await resolveFilterScenes(filterItem, 1, new Set([...queue, id, ...pickedAhead()]));
             if (!pick) break;
             if (!queue.includes(pick)) newId = pick;
         }
         if (!newId || !queue.includes(id)) {
-            const cell = document.querySelector(`.mv-cell[data-scene-id="${id}"]`);
+            const cell = cellFor(id);
+            const s = cell?._mvAuto;
+            if (s) { s.played = 0; s.moving = false; s.next = null; }
+            if (auto) return;
             const video = cell?.querySelector('video');
             if (video) seekToStart(id, video);
             return;
@@ -1112,6 +1132,8 @@
             allCellsModifier: pickModifier(saved.allCellsModifier, 'alt'),
             // Off: the wall leaves play counts and watch time alone.
             countPlays: saved.countPlays ?? true,
+            // Auto Next: seconds of play before a moving tile goes on, 0 for off.
+            autoNext: AUTO_CHOICES.includes(saved.autoNext) ? saved.autoNext : 0,
             keybinds: mergeKeybinds(saved.keybinds || {})
         };
     }
@@ -1311,6 +1333,33 @@
             savePlayerSettings();
         });
         cpRow.append(cpText, cpToggle);
+
+        // Auto Next row: Off or a turn length, as a segmented control.
+        const autoRow = document.createElement('div');
+        autoRow.className = 'mv-settings-dp-row mv-settings-auto-row';
+        const autoText = document.createElement('div');
+        autoText.className = 'mv-settings-dp-text';
+        const autoLabel = document.createElement('span');
+        autoLabel.className = 'mv-settings-dp-label';
+        autoLabel.textContent = 'Auto Next';
+        const autoDesc = document.createElement('span');
+        autoDesc.className = 'mv-settings-dp-desc';
+        autoDesc.textContent = 'Filter, roulette and list tiles go on to their next scene after this much play. Pinned scenes and image clips stay.';
+        autoText.append(autoLabel, autoDesc);
+        const autoSeg = document.createElement('div');
+        autoSeg.className = 'mv-menu-mode mv-settings-seg';
+        AUTO_CHOICES.forEach(n => {
+            const b = document.createElement('button');
+            b.className = 'mv-menu-mode-btn' + (playerSettings.autoNext === n ? ' active' : '');
+            b.textContent = autoChoiceLabel(n);
+            b.dataset.autoNext = n;
+            b.addEventListener('click', () => {
+                setAutoNext(n);
+                autoSeg.querySelectorAll('.mv-menu-mode-btn').forEach(x => x.classList.toggle('active', x === b));
+            });
+            autoSeg.appendChild(b);
+        });
+        autoRow.append(autoText, autoSeg);
 
         // Saved A/B loops row. Loops are deliberate work with no expiry, so
         // there has to be one obvious place to wipe them all.
@@ -1552,7 +1601,7 @@
             });
         });
 
-        card.append(header, dpRow, swRow, invRow, volRow, cpRow, loopRow, seekSection, qualSection, kbSection);
+        card.append(header, dpRow, swRow, invRow, volRow, cpRow, autoRow, loopRow, seekSection, qualSection, kbSection);
         overlay.appendChild(card);
         overlay.addEventListener('click', e => { if (e.target === overlay) closeSettingsModal(); });
         document.body.appendChild(overlay);
@@ -1938,22 +1987,54 @@
         const v = warm.video;
         clearTimeout(warm.timer);
         warm = null;
+        discardWarmVideo(v);
+    }
+
+    function discardWarmVideo(v) {
+        v._mvWarm = false;
         try { v.pause(); v.removeAttribute('src'); v.load(); } catch {}
         v.remove();
     }
 
-    // The ready video for this tile, if it is the same stream and place; any
-    // other is dropped, since this tile is what it was got ready for.
-    function takeWarm(id, src, t) {
-        if (!warm) return null;
-        if (warm.id !== id || warm.key !== warmKey(src, t) || warm.video.error) {
-            if (warm.id === id) dropWarm();
-            return null;
+    // A hidden video opening `src` at `start`: { video, home }, home being
+    // where it was asked for in the video's own time, the time base the
+    // player uses for it (see effectivePlayhead): a ?start= stream counts
+    // from its start.
+    function openWarmVideo(src, start, onError) {
+        const v = document.createElement('video');
+        v._mvWarm = true;
+        v.muted = true;
+        v.playsInline = true;
+        v.disablePictureInPicture = true;
+        v.preload = 'auto';
+        // Out of sight but in the page, so its first frame is decoded too.
+        v.style.cssText = 'position:fixed;left:0;top:0;width:16px;height:9px;opacity:0;pointer-events:none;z-index:-1';
+        let home = start;
+        if (start > 0 && isTranscodeUrl(src)) {
+            v.src = withStart(src, start);
+            home = 0;
+        } else {
+            v.src = src;
+            if (start > 0) v.addEventListener('loadedmetadata', () => { try { v.currentTime = start; } catch {} }, { once: true });
         }
-        const v = warm.video;
-        const home = warm.home;
-        clearTimeout(warm.timer);
-        warm = null;
+        v.addEventListener('error', () => { if (v._mvWarm) onError(); }, { once: true });
+        // Kept creeping forward rather than paused: the browser closes a
+        // paused video's stream after some seconds of not reading it, and a
+        // transcode can't carry on from where it stopped, so the tile would
+        // wait for a new one. At 1/16 speed it moves on a few seconds a
+        // minute, and the stream stays open.
+        v.addEventListener('canplay', () => {
+            if (!v._mvWarm) return;
+            v.playbackRate = WARM_RATE;
+            v.play().catch(() => {});
+        }, { once: true });
+        document.body.appendChild(v);
+        return { video: v, home };
+    }
+
+    // A ready video, made a tile's.
+    function adoptWarmVideo(v, home) {
+        v._mvWarm = false;
         // Paused, so the tile's own play() gives the events a new video
         // gives: `play` (the play count), then `playing`, or `waiting` (stall
         // recovery) if it stalled while it waited.
@@ -1970,6 +2051,21 @@
         v.defaultPlaybackRate = 1;
         v.playbackRate = 1;
         return v;
+    }
+
+    // The ready video for this tile, if it is the same stream and place; any
+    // other is dropped, since this tile is what it was got ready for.
+    function takeWarm(id, src, t) {
+        if (!warm) return null;
+        if (warm.id !== id || warm.key !== warmKey(src, t) || warm.video.error) {
+            if (warm.id === id) dropWarm();
+            return null;
+        }
+        const v = warm.video;
+        const home = warm.home;
+        clearTimeout(warm.timer);
+        warm = null;
+        return adoptWarmVideo(v, home);
     }
 
     window.multiViewPreload = async (id, t = 0) => {
@@ -1998,36 +2094,9 @@
             return true;
         }
         dropWarm();
-        const v = document.createElement('video');
-        v.muted = true;
-        v.playsInline = true;
-        v.disablePictureInPicture = true;
-        v.preload = 'auto';
-        // Out of sight but in the page, so its first frame is decoded too.
-        v.style.cssText = 'position:fixed;left:0;top:0;width:16px;height:9px;opacity:0;pointer-events:none;z-index:-1';
-        // Where it was asked for, in its own time, the time base the player
-        // uses for it (see effectivePlayhead): a ?start= stream counts from
-        // its start.
-        let home = start;
-        if (start > 0 && isTranscodeUrl(src)) {
-            v.src = withStart(src, start);
-            home = 0;
-        } else {
-            v.src = src;
-            if (start > 0) v.addEventListener('loadedmetadata', () => { try { v.currentTime = start; } catch {} }, { once: true });
-        }
-        v.addEventListener('error', () => { if (warm?.video === v) dropWarm(); }, { once: true });
-        // Kept creeping forward rather than paused: the browser closes a
-        // paused video's stream after some seconds of not reading it, and a
-        // transcode can't carry on from where it stopped, so the tile would
-        // wait for a new one. At 1/16 speed it moves on a few seconds a
-        // minute, and the stream stays open.
-        v.addEventListener('canplay', () => {
-            if (warm?.video !== v) return;
-            v.playbackRate = WARM_RATE;
-            v.play().catch(() => {});
-        }, { once: true });
-        document.body.appendChild(v);
+        // The scene a tile picked ahead for Auto Next is the same video.
+        if (autoWarm.has(id)) dropAutoWarm(id);
+        const { video: v, home } = openWarmVideo(src, start, () => { if (warm?.video === v) dropWarm(); });
         warm = { id, t: asked, key: warmKey(src, start), video: v, timer: warmLife(v), home };
         return true;
     };
@@ -2127,6 +2196,133 @@
         // The layer in the page first, so the video goes from one place in
         // it to another and isn't paused on the way.
         el.appendChild(video);
+    }
+
+    // ── Auto Next ─────────────────────────────────────────────────────────
+    // With Auto Next on (Settings), every tile that moves on by itself (a
+    // filter, roulette or list tile) goes on to its next scene after that
+    // much play, as it does when its scene ends. Each tile's turn is a little
+    // longer or shorter than the setting, so the tiles don't all change at
+    // once. Only play counts: a paused or stalled tile waits. Pinned scenes
+    // and image clips stay. A thin line along the top of the tile shows how
+    // far through its turn it is. A few seconds before the end, the next
+    // scene is picked and got ready in a hidden video, as multiViewPreload
+    // does, so the change is a cut to a picture rather than to a spinner.
+    const AUTO_TICK_MS = 250;
+    const AUTO_SPREAD = 0.3;      // turns run from 85% to 115% of the setting
+    const AUTO_READY_S = 8;
+    const AUTO_WARM_MAX = 3;      // hidden videos at once, each holds a stream open
+    const AUTO_WARM_LIFE_MS = 60 * 1000;
+    const autoWarm = new Map();   // scene id -> { video, key, home, timer }
+    let autoLast = 0;
+
+    function autoChoiceLabel(n) {
+        return !n ? 'Off' : n < 60 ? n + 's' : (n / 60) + 'm';
+    }
+
+    function setAutoNext(n) {
+        playerSettings.autoNext = AUTO_CHOICES.includes(n) ? n : 0;
+        savePlayerSettings();
+        autoTick();
+    }
+
+    function autoState(cell) {
+        if (!cell._mvAuto) {
+            const bar = document.createElement('div');
+            bar.className = 'mv-auto-bar';
+            cell.appendChild(bar);
+            cell._mvAuto = { played: 0, scale: 1 - AUTO_SPREAD / 2 + Math.random() * AUTO_SPREAD,
+                next: null, picking: false, moving: false, bar };
+        }
+        return cell._mvAuto;
+    }
+
+    // Scenes tiles have picked to go to next.
+    function pickedAhead() {
+        const out = [];
+        for (const cell of document.querySelectorAll('#mv-grid > .mv-cell')) {
+            if (cell._mvAuto?.next) out.push(cell._mvAuto.next);
+        }
+        return out;
+    }
+
+    function autoTick() {
+        const now = performance.now();
+        const dt = autoLast ? Math.min(1.5, (now - autoLast) / 1000) : 0;
+        autoLast = now;
+        const base = playerSettings.autoNext;
+        document.body.classList.toggle('mv-auto', base > 0);
+        const wanted = new Set();
+        for (const cell of document.querySelectorAll('#mv-grid > .mv-cell')) {
+            const id = cell.dataset.sceneId;
+            const video = cell.querySelector(':scope > video');
+            if (!id || !video || !filterBackedCells.has(id) || isImageKey(id)) continue;
+            const s = autoState(cell);
+            if (s.next) wanted.add(s.next);
+            const nextBtn = cell.querySelector('.mv-cell-next');
+            if (!base) {
+                if (nextBtn) nextBtn.title = 'Next video';
+                continue;
+            }
+            const running = !video.paused && !video.ended && !video.seeking && video.readyState >= 3;
+            if (running && !s.moving) s.played += dt;
+            cell.classList.toggle('mv-auto-waiting', !running);
+            const turn = base * s.scale;
+            const left = Math.max(0, turn - s.played);
+            s.bar.style.transform = 'scaleX(' + Math.min(1, s.played / turn).toFixed(4) + ')';
+            if (nextBtn) nextBtn.title = `Next video (auto in ${Math.ceil(left)} s)`;
+            if (left <= AUTO_READY_S && !s.next && !s.picking) pickAhead(cell, s);
+            if (left <= 0 && !s.moving) {
+                s.moving = true;
+                advanceFilterCell(id, { auto: true });
+            }
+        }
+        // Ready videos no tile is going to any more.
+        for (const id of autoWarm.keys()) if (!wanted.has(id)) dropAutoWarm(id);
+    }
+
+    async function pickAhead(cell, s) {
+        const id = cell.dataset.sceneId;
+        const item = filterBackedCells.get(id);
+        if (!item) return;
+        s.picking = true;
+        let pick;
+        try {
+            [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]));
+        } finally { s.picking = false; }
+        if (!pick || !cell.isConnected || s.next || queue.includes(pick)) return;
+        s.next = pick;
+        await loadSceneMeta([pick]);
+        if (s.next === pick && cell.isConnected && !scenes[pick]?.noFile) warmUp(pick);
+    }
+
+    function warmUp(id) {
+        if (autoWarm.has(id) || autoWarm.size >= AUTO_WARM_MAX) return;
+        const src = pickStream(id);
+        const start = startTimeFor(id, true);
+        const w = openWarmVideo(src, start, () => dropAutoWarm(id));
+        w.key = warmKey(src, start);
+        w.timer = setTimeout(() => dropAutoWarm(id), AUTO_WARM_LIFE_MS);
+        autoWarm.set(id, w);
+    }
+
+    function dropAutoWarm(id) {
+        const w = autoWarm.get(id);
+        if (!w) return;
+        autoWarm.delete(id);
+        clearTimeout(w.timer);
+        discardWarmVideo(w.video);
+    }
+
+    // A ready video for this tile, if one was got ready for the same stream
+    // and place (as takeWarm).
+    function takeAutoWarm(id, src, t) {
+        const w = autoWarm.get(id);
+        if (!w) return null;
+        autoWarm.delete(id);
+        clearTimeout(w.timer);
+        if (w.key !== warmKey(src, t) || w.video.error) { discardWarmVideo(w.video); return null; }
+        return adoptWarmVideo(w.video, w.home);
     }
 
     // Snapshot every non-filter cell's effective playhead into the map.
@@ -3189,7 +3385,7 @@
             const resumeTime = startTimeFor(id, isFilterBacked);
             // A video got ready ahead for this same stream and place
             // (multiViewPreload) is taken over: the tile starts at once.
-            const warmVideo = takeWarm(id, baseSrc, resumeTime);
+            const warmVideo = takeWarm(id, baseSrc, resumeTime) || takeAutoWarm(id, baseSrc, resumeTime);
             const video = warmVideo || document.createElement('video');
             const isTranscodeSrc = isTranscodeUrl(baseSrc);
             // A transcode resumed via ?start= only contains [resumeTime, end], so
@@ -3987,6 +4183,7 @@
         document.getElementById('mv-fullscreen-btn').addEventListener('click', toggleFullscreen);
         document.getElementById('mv-settings-btn').addEventListener('click', openSettingsModal);
         document.getElementById('mv-roulette-btn').addEventListener('click', openMenuPanel);
+        setInterval(autoTick, AUTO_TICK_MS);
         document.addEventListener('fullscreenchange', applyFullscreenIcon);
         applyFullscreenIcon();
         document.addEventListener('keydown', e => {

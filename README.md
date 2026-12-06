@@ -173,6 +173,12 @@ For a clip filmed sideways or mirrored, each cell has a **Rotate** button that t
 
 A cell turned on its side counts as the shape you see: a landscape scene turned upright is a portrait cell when the grid picks its layout, and in Focus Mode it gets a portrait tile. Turns are saved per scene (and per clip) in your browser, so a sideways video comes back the right way up next time.
 
+### Auto Next
+
+Filter, roulette and list cells move on by themselves when their scene ends. Set **Settings → Auto Next** to 30s, 1m, 2m or 5m and they also move on after that much play, so one long scene doesn't hold a cell for an hour. Each cell's turn is a little shorter or longer than the setting, so the cells don't all change at once. Only play time counts: a paused cell waits, and so does every cell after **Pause All**. Pinned scenes and image clips stay where they are.
+
+A thin line along the top of each moving cell fills up as its turn runs out, and the **⏭** button's tooltip says how long is left. A few seconds before the end, the next scene is picked and loaded out of sight, so the cell cuts straight to a picture instead of a spinner.
+
 ### Play Counts
 
 Scenes you watch on the wall count like they do in Stash's own player: the first play adds a play, and the time each cell spends playing is added to the scene's watch time. Turn off **Settings → Count Plays** to keep the wall out of play counts and history. It never writes a resume point to Stash either way. O counts are separate and always go through.

@@ -569,6 +569,27 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
 .mv-cell-rotate-btn.is-active,
 .mv-cell-flip-btn.is-active { color: var(--mv-accent); }
 
+/* Auto Next: how far through its turn a tile is, a thin line along its top.
+   Dimmer while the tile waits (paused or loading), when its turn stands still. */
+.mv-auto-bar {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--mv-accent);
+    opacity: 0.55;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.25s linear, opacity 0.2s;
+    z-index: 21;
+    pointer-events: none;
+}
+body.mv-auto .mv-auto-bar { display: block; }
+.mv-cell:hover .mv-auto-bar { opacity: 0.9; }
+.mv-cell.mv-auto-waiting .mv-auto-bar { opacity: 0.25; }
+
 /* Dense grids have no room for the readout; the lit band on the bar and the
    button tooltip still say what the range is. */
 #mv-grid.layout-3x4 .mv-loop-badge,
@@ -868,6 +889,15 @@ body.mv-idle .mv-cell:hover:not(.mv-popup-open) .mv-seekbar {
 .mv-settings-disabled .mv-toggle { cursor: default; }
 
 /* Default-volume slider (horizontal, inline in the settings row) */
+/* Auto Next: the choices sit under the label, the row is too narrow for both. */
+.mv-settings-auto-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+}
+
+.mv-settings-seg .mv-menu-mode-btn { padding: 5px 0; }
+
 .mv-settings-vol-wrap {
     display: flex;
     align-items: center;
