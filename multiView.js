@@ -608,6 +608,206 @@
         container.insertBefore(btn, insertRef);
     }
 
+    // ── Play this list ──────────────────────────────────────────────────
+    // A button after the picking toggle on a scenes list (the scenes page,
+    // and the scenes tab of a performer, studio, tag or group) that opens
+    // the player on what you are looking at. Scenes ticked with the list's
+    // checkboxes play as they are. Otherwise the wall gets as many cells as
+    // Roulette's count, each a list slot: this list's search and sort,
+    // starting at the top of the page on screen, every cell moving on down
+    // the list. Either way it replaces the queue; a note says so, with Undo.
+    const ROULETTE_COUNT_KEY = 'stash-multiview-roulette-count';
+    // Three tiles of a wall and a play triangle: not Stash's own Play.
+    const PLAY_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="8" height="8" rx="2"/><rect x="13.5" y="2.5" width="8" height="8" rx="2"/><rect x="2.5" y="13.5" width="8" height="8" rx="2"/><path d="M14.5 13.8v7.4a.6.6 0 0 0 .9.5l5.9-3.7a.6.6 0 0 0 0-1l-5.9-3.7a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg>`;
+
+    // The entity of a bare entity page (/performers/2), whose first tab is
+    // its scenes; parseCurrentFilter covers /performers/2/scenes.
+    function bareEntityFilter() {
+        const m = window.location.pathname.match(/^\/(performers|studios|tags|groups)\/(\d+)\/?$/);
+        if (!m) return null;
+        const key = { performers: 'performerId', studios: 'studioId', tags: 'tagId', groups: 'groupId' }[m[1]];
+        return { [key]: m[2] };
+    }
+
+    function isPlayListAllowedHere() {
+        const p = window.location.pathname;
+        if (/^\/scenes\/?$/.test(p) || /^\/(performers|studios|tags|groups)\/\d+\/scenes\/?$/.test(p)) return true;
+        // A bare entity page counts while it is showing scene cards.
+        return !!bareEntityFilter() && !!document.querySelector('.scene-card')
+            && !document.querySelector('.image-card, .gallery-card, .performer-card');
+    }
+
+    // Scenes ticked on the page, in the order shown: Refract's scene grid,
+    // Stash's own cards, or the list view's rows.
+    function selectedSceneIds() {
+        const ids = [];
+        const add = el => {
+            const href = el?.querySelector('a[href*="/scenes/"]')?.getAttribute('href') || '';
+            const m = href.match(/\/scenes\/(\d+)/);
+            if (m && !ids.includes(m[1])) ids.push(m[1]);
+        };
+        document.querySelectorAll('.scene-card').forEach(card => {
+            if (card.querySelector('.refract-scenegrid-check[aria-checked="true"], input.card-check:checked')) add(card);
+        });
+        document.querySelectorAll('tr').forEach(row => {
+            if (row.querySelector('td input[type="checkbox"]:checked')) add(row);
+        });
+        return ids;
+    }
+
+    function listCount() {
+        const n = parseInt(localStorage.getItem(ROULETTE_COUNT_KEY) || '4', 10);
+        return Math.max(1, Math.min(MAX_QUEUE, n || 4));
+    }
+
+    // This list as a slot: its search (as a filter slot takes it), its sort
+    // and where the page on screen starts. Stash leaves sortdir out of the
+    // URL when it is the sort's default (descending for date, else
+    // ascending), and perPage when it is 40. A tag, studio or group page
+    // takes in the scenes of its sub-tags (and so on) only when its
+    // "include sub-... content" switch is on, kept in Stash's UI settings.
+    function currentListSlot(ui) {
+        const params = new URLSearchParams(window.location.search);
+        const f = Object.assign({}, bareEntityFilter(), parseCurrentFilter());
+        const sortby = params.get('sortby') || 'date';
+        const sortdir = params.get('sortdir');
+        f.sort = sortby;
+        f.dir = sortdir ? (sortdir === 'desc' ? 'DESC' : 'ASC') : (sortby === 'date' ? 'DESC' : 'ASC');
+        const page = Math.max(1, parseInt(params.get('p'), 10) || 1);
+        const per = Math.max(1, parseInt(params.get('perPage'), 10) || 40);
+        f.from = (page - 1) * per;
+        const sub = f.tagId ? ui?.showChildTagContent : f.studioId ? ui?.showChildStudioContent : f.groupId ? ui?.showChildGroupContent : undefined;
+        if (f.tagId || f.studioId || f.groupId) f.depth = sub ? -1 : 0;
+        return f;
+    }
+
+    async function fetchUiConfig() {
+        const r = await fetch('/graphql', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: '{ configuration { ui } }' })
+        });
+        const j = await r.json();
+        if (!r.ok || j?.errors?.length) throw new Error('multiView: ui config read failed');
+        return j?.data?.configuration?.ui || {};
+    }
+
+    function playListTitle() {
+        const picked = selectedSceneIds().length;
+        if (picked) {
+            const n = Math.min(picked, MAX_QUEUE);
+            return `Play the ${n === picked ? '' : 'first 16 of the '}${picked} selected scene${picked === 1 ? '' : 's'} in Multiview. Replaces the queue.`;
+        }
+        const n = listCount();
+        return `Play this list in Multiview: ${n} cell${n === 1 ? '' : 's'}, from the top of this page, moving on down the list. Replaces the queue.`;
+    }
+
+    function updatePlayListBtn(btn) {
+        const picked = selectedSceneIds().length;
+        btn.title = playListTitle();
+        let badge = btn.querySelector('.mv-play-list-count');
+        if (picked) {
+            if (!badge) { badge = document.createElement('span'); badge.className = 'mv-play-list-count'; btn.appendChild(badge); }
+            badge.textContent = String(Math.min(picked, MAX_QUEUE));
+        } else if (badge) {
+            badge.remove();
+        }
+    }
+
+    function injectPlayListBtn() {
+        const toggle = document.querySelector('.mv-picking-toggle-btn');
+        if (!toggle || !isPlayListAllowedHere()) {
+            document.querySelectorAll('.mv-play-list-btn').forEach(b => b.remove());
+            return;
+        }
+        let btn = toggle.nextElementSibling;
+        if (!btn || !btn.classList.contains('mv-play-list-btn')) {
+            document.querySelectorAll('.mv-play-list-btn').forEach(b => b.remove());
+            btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-secondary mv-play-list-btn';
+            btn.innerHTML = PLAY_ICON_SVG;
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                playThisList();
+            });
+            toggle.after(btn);
+        }
+        updatePlayListBtn(btn);
+    }
+
+    async function playThisList() {
+        const picked = selectedSceneIds();
+        // Open the tab now, while the click still allows it, and point it at
+        // the player once the queue is written, so it opens on the new one.
+        const tab = window.open('', '_blank');
+        let items, note, previous;
+        try {
+            if (picked.length) {
+                items = picked.slice(0, MAX_QUEUE);
+                note = picked.length > MAX_QUEUE
+                    ? `Playing the first ${MAX_QUEUE} of ${picked.length} selected scenes.`
+                    : `Playing ${picked.length} selected scene${picked.length === 1 ? '' : 's'}.`;
+            } else {
+                const slot = currentListSlot(await fetchUiConfig());
+                items = Array.from({ length: listCount() }, () => ({ type: 'filter', filter: JSON.parse(JSON.stringify(slot)) }));
+                note = 'Playing this list.';
+            }
+            previous = await fetchConfigQueue();
+            await writeConfigQueue(items);
+        } catch {
+            tab?.close();
+            alert('Stash did not answer, so the Multiview queue was not changed.');
+            return;
+        }
+        reflectQueue(items);
+        const url = PLAYER_URL + '?t=' + Date.now();
+        if (tab) tab.location.href = url; else window.open(url, '_blank');
+        const replaced = previous.length && JSON.stringify(previous) !== JSON.stringify(items) ? previous : null;
+        showPlayListToast(replaced
+            ? `${note} It replaced the ${previous.length} item${previous.length === 1 ? '' : 's'} queued before.`
+            : note, replaced);
+    }
+
+    let toastTimer = 0;
+    function showPlayListToast(text, previous) {
+        document.getElementById('mv-toast')?.remove();
+        clearTimeout(toastTimer);
+        const toast = document.createElement('div');
+        toast.id = 'mv-toast';
+        const msg = document.createElement('span');
+        msg.textContent = text;
+        toast.appendChild(msg);
+        if (previous) {
+            const undo = document.createElement('button');
+            undo.type = 'button';
+            undo.className = 'mv-toast-undo';
+            undo.textContent = 'Undo';
+            undo.addEventListener('click', async () => {
+                undo.disabled = true;
+                try {
+                    await writeConfigQueue(previous);
+                    reflectQueue(previous);
+                    msg.textContent = 'The queue is back as it was.';
+                } catch {
+                    msg.textContent = 'Stash did not answer. The queue was not put back.';
+                }
+                undo.remove();
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => toast.remove(), 3000);
+            });
+            toast.appendChild(undo);
+        }
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'mv-toast-close';
+        close.title = 'Close';
+        close.innerHTML = '&times;';
+        close.addEventListener('click', () => toast.remove());
+        toast.appendChild(close);
+        document.body.appendChild(toast);
+        toastTimer = setTimeout(() => toast.remove(), 10000);
+    }
+
     // ?"??"? SVG icon ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?
 
     const GRID_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="10" height="12" rx="2.25"></rect><rect x="14.5" y="2.5" width="7" height="7" rx="2"></rect><rect x="14.5" y="11.5" width="7" height="10" rx="2"></rect><rect x="2.5" y="16.5" width="10" height="5" rx="2"></rect></svg>`;
@@ -626,6 +826,7 @@
             injectCardButtons();
             injectImageCardButtons();
             injectPickingModeToggle();
+            injectPlayListBtn();
             injectFilterBtn();
             injectScenePageButton();
             injectImagePageButton();
@@ -637,6 +838,7 @@
         setTimeout(() => {
             applyPickingMode();
             injectPickingModeToggle();
+            injectPlayListBtn();
             injectCardButtons();
             injectImageCardButtons();
             injectScenePageButton();

@@ -479,10 +479,12 @@
         // `showAllDetails`/`showChildContent` toggle being on, which
         // includes scenes from descendants. INCLUDES_ALL for performers
         // and tags, INCLUDES for studios and groups — same as upstream.
+        // A list slot carries the depth its page used (see multiView.js).
+        const depth = Number.isInteger(f.depth) ? f.depth : -1;
         if (f.performerId) sf.performers = { value: [f.performerId], excludes: [], modifier: 'INCLUDES_ALL' };
-        if (f.tagId)       sf.tags       = { value: [f.tagId],       excludes: [], modifier: 'INCLUDES_ALL', depth: -1 };
-        if (f.studioId)    sf.studios    = { value: [f.studioId],    excludes: [], modifier: 'INCLUDES',     depth: -1 };
-        if (f.groupId)     sf.groups     = { value: [f.groupId],     excludes: [], modifier: 'INCLUDES',     depth: -1 };
+        if (f.tagId)       sf.tags       = { value: [f.tagId],       excludes: [], modifier: 'INCLUDES_ALL', depth };
+        if (f.studioId)    sf.studios    = { value: [f.studioId],    excludes: [], modifier: 'INCLUDES',     depth };
+        if (f.groupId)     sf.groups     = { value: [f.groupId],     excludes: [], modifier: 'INCLUDES',     depth };
         for (const raw of (f.c || [])) {
             try {
                 const { type, modifier, value } = parseCParam(raw);
@@ -510,6 +512,7 @@
     // the wall came up short.
     async function resolveFilterScenes(item, count, exclude = new Set()) {
         if (count <= 0) return [];
+        if (isListFilter(item.filter)) return resolveListScenes(item.filter, count, exclude);
         try {
             const f = item.filter || {};
             const findFilter = { per_page: Math.min(100, count + exclude.size + 2), sort: 'random' };
@@ -528,6 +531,69 @@
             const ids = (data?.data?.findScenes?.scenes || []).map(s => String(s.id));
             return [...new Set(ids)].filter(id => !exclude.has(id)).slice(0, count);
         } catch { return []; }
+    }
+
+    // ── List slots ──────────────────────────────────────────────────────
+    // "Play this list" on a scenes list in Stash queues slots that also
+    // carry the list's sort (`sort`, `dir`) and where the page on screen
+    // starts in it (`from`). They take the list's scenes in order, starting
+    // there, and each one moving on takes the next not on the wall, round to
+    // the top at the end. Where the list has got to is kept per list while
+    // the player is open; opened again, it starts from the top of that page.
+    const LIST_PAGE = 50;
+    const LIST_PAGE_LIFE_MS = 5 * 60000;
+    const listCursor = new Map();   // list key -> index of the next scene
+    const listPages = new Map();    // list key + page -> { at, p: Promise<{ ids, count }> }
+    const isListFilter = f => !!(f && typeof f.sort === 'string' && f.sort);
+
+    function fetchListPage(f, page) {
+        const key = JSON.stringify(f) + '#' + page;
+        const hit = listPages.get(key);
+        if (hit && Date.now() - hit.at < LIST_PAGE_LIFE_MS) return hit.p;
+        const findFilter = { page: page + 1, per_page: LIST_PAGE, sort: f.sort, direction: f.dir === 'DESC' ? 'DESC' : 'ASC' };
+        if (f.q) findFilter.q = f.q;
+        const sceneFilter = buildSceneFilter(f) || {};
+        if (!sceneFilter.file_count) sceneFilter.file_count = HAS_FILE;
+        const p = fetch('/graphql', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                query: `query($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id } } }`,
+                variables: { filter: findFilter, scene_filter: sceneFilter }
+            })
+        }).then(r => r.json()).then(d => {
+            const found = d?.data?.findScenes;
+            if (!found) throw new Error('list page');
+            return { ids: found.scenes.map(s => String(s.id)), count: found.count || 0 };
+        });
+        p.catch(() => listPages.delete(key));
+        listPages.set(key, { at: Date.now(), p });
+        return p;
+    }
+
+    async function resolveListScenes(f, count, exclude) {
+        const key = JSON.stringify(f);
+        let at = listCursor.has(key) ? listCursor.get(key) : Math.max(0, f.from | 0);
+        const out = [];
+        let seen = 0, total = 0;
+        try {
+            for (let round = 0; round < 20 && out.length < count; round++) {
+                const page = Math.floor(at / LIST_PAGE);
+                const { ids, count: n } = await fetchListPage(f, page);
+                total = n;
+                if (!n) break;
+                const first = at - page * LIST_PAGE;
+                // Past the end (or the list got shorter): round to the top.
+                if (at >= n || first >= ids.length) { if (at === 0) break; at = 0; continue; }
+                for (let i = first; i < ids.length && out.length < count && seen < n; i++) {
+                    at++; seen++;
+                    if (!exclude.has(ids[i]) && !out.includes(ids[i])) out.push(ids[i]);
+                }
+                if (seen >= n) break;   // been all the way round
+            }
+        } catch { /* Stash didn't answer: what we have */ }
+        listCursor.set(key, total ? at % total : at);
+        return out;
     }
 
     // Resolve each filter slot in `slots` (indexes into rawQueue whose entry
@@ -3806,10 +3872,10 @@
             sceneTitleEl.target = '_blank';
             sceneTitleEl.rel = 'noopener';
             if (isFilterBacked) {
-                const hasConstraints = Object.keys(filterBackedCells.get(id)?.filter || {}).length > 0;
+                const f = filterBackedCells.get(id)?.filter || {};
                 const label = document.createElement('span');
                 label.className = 'mv-filter-label';
-                label.textContent = hasConstraints ? 'Filter: ' : 'Random: ';
+                label.textContent = isListFilter(f) ? 'List: ' : Object.keys(f).length ? 'Filter: ' : 'Random: ';
                 sceneTitleEl.appendChild(label);
                 sceneTitleEl.appendChild(document.createTextNode(scenes[id]?.title || id));
             } else {

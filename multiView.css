@@ -29,6 +29,72 @@ body:not(.mv-picking-mode) .mv-add-btn {
     vertical-align: -0.125em;
 }
 
+.mv-play-list-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.mv-play-list-btn svg {
+    width: 15px;
+    height: 15px;
+    vertical-align: -0.125em;
+}
+
+.mv-play-list-count {
+    position: absolute;
+    top: 1px;
+    right: 2px;
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--mv-accent);
+}
+
+#mv-toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: min(560px, calc(100vw - 32px));
+    padding: 10px 10px 10px 16px;
+    background: var(--mv-chrome-bg);
+    border: 1px solid var(--mv-border);
+    border-radius: 10px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    color: #ddd;
+    font-size: 13px;
+}
+
+.mv-toast-undo {
+    flex-shrink: 0;
+    padding: 5px 12px;
+    background: var(--mv-accent);
+    border: none;
+    border-radius: 6px;
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mv-toast-undo:hover { background: var(--mv-accent-hover); }
+
+.mv-toast-close {
+    flex-shrink: 0;
+    background: transparent;
+    border: none;
+    color: #888;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.mv-toast-close:hover { color: #fff; }
+
 .mv-picking-toggle-btn.active {
     background-color: var(--mv-accent) !important;
     border-color: var(--mv-accent) !important;
