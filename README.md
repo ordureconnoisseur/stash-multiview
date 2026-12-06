@@ -63,7 +63,7 @@ To add a moving tile from a search: enable Picking Mode, apply your search in St
 
 ### Play This List
 
-On the scenes list, and on the Scenes tab of a performer, studio, tag or group, a **Multiview** button (the Multiview mark and its name; on a phone, the mark alone) sits right after the Picking Mode toggle. Its tooltip says what it will do: **Play this list in Multiview (replaces the queue)**, or **Play 3 ticked scenes in Multiview (replaces the queue)** when scenes are ticked. It opens the player on what you are looking at, with or without Picking Mode:
+On the scenes list, and on the Scenes tab of a performer, studio, tag or group, a **Multiview** button (the Multiview mark with a play triangle for one of its tiles, and its name; on a phone, the mark alone) sits right after the Picking Mode toggle. Its tooltip says what it will do: **Play this list in Multiview (replaces the queue)**, or **Play 3 ticked scenes in Multiview (replaces the queue)** when scenes are ticked. It opens the player on what you are looking at, with or without Picking Mode:
 
 - **Scenes ticked** with Stash's checkboxes go on the wall as your picks, up to 16. The button shows how many.
 - **Nothing ticked**: the wall gets as many moving tiles as Roulette's count, playing this list in its own order (your search, filters and sort, even a random sort), starting with the first scene on the page you are on. Each tile that moves on takes the next scene down the list, and at the end it goes round to the top. Their label is the list's name and sort, as in **List: Outdoor, newest first**.

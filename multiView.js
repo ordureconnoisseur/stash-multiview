@@ -497,7 +497,7 @@
         let el = document.getElementById('mv-launcher');
 
         if (!isLauncherAllowedHere() || !getPickingMode()) {
-            if (el) el.remove();
+            if (el) { el.remove(); replaceToast(); }
             return;
         }
 
@@ -511,6 +511,7 @@
                 <button id="mv-clear-queue" title="Clear queue">&times;</button>
             `;
             document.body.appendChild(el);
+            toastSizer?.observe(el, { box: 'border-box' });
             document.getElementById('mv-open-btn').addEventListener('click', () => {
                 // Cache-bust the HTML itself so a stale cached index.html can't
                 // keep pointing at old ?v= asset versions (browsers cache the
@@ -740,9 +741,11 @@
             btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'btn btn-secondary mv-play-list-btn';
-            // The Multiview mark and its name: not a grid like a display
-            // mode or the picking toggle, and no triangle like Stash's Play.
-            btn.innerHTML = GRID_ICON_SVG + '<span class="mv-play-list-label">Multiview</span>';
+            // The Multiview mark with a play triangle for one of its tiles,
+            // so it is told apart from the picking toggle next to it (the
+            // plain mark), from a display-mode grid and from Stash's Play.
+            // The name goes with it where the toolbar has room.
+            btn.innerHTML = PLAY_LIST_ICON_SVG + '<span class="mv-play-list-label">Multiview</span>';
             btn.addEventListener('click', e => {
                 e.preventDefault();
                 playThisList();
@@ -835,13 +838,25 @@
         close.addEventListener('click', () => toast.remove());
         toast.appendChild(close);
         document.body.appendChild(toast);
+        toastSizer?.observe(toast, { box: 'border-box' });
         placeToast(toast);
         if (!openUrl) toastTimer = setTimeout(() => toast.remove(), 10000);
     }
 
+    // The note goes where it fits again whenever it or the launcher changes
+    // size (the launcher's counts change with the queue Play this list
+    // just wrote), and when the window does.
+    const replaceToast = () => {
+        const toast = document.getElementById('mv-toast');
+        if (toast) placeToast(toast);
+    };
+    const toastSizer = typeof ResizeObserver === 'function' ? new ResizeObserver(replaceToast) : null;
+    window.addEventListener('resize', replaceToast);
+
     // Bottom right, by the queue launcher: to its left when both fit on
     // the line, else above it. Clear of the list's toolbar either way.
     function placeToast(toast) {
+        toast.style.right = toast.style.bottom = '';   // the corner, from the stylesheet
         // Fixed, so it has no offsetParent: hidden (Refract hides it) shows as no size.
         const r = document.getElementById('mv-launcher')?.getBoundingClientRect();
         if (!r || !r.width) return;
@@ -857,6 +872,9 @@
     // ?"??"? SVG icon ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?
 
     const GRID_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="10" height="12" rx="2.25"></rect><rect x="14.5" y="2.5" width="7" height="7" rx="2"></rect><rect x="14.5" y="11.5" width="7" height="10" rx="2"></rect><rect x="2.5" y="16.5" width="10" height="5" rx="2"></rect></svg>`;
+
+    // The same mark, its tall tile a play triangle: Play this list.
+    const PLAY_LIST_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="10" height="12" rx="2.25"></rect><rect x="14.5" y="2.5" width="7" height="7" rx="2"></rect><path d="M15.25 12.75v8l6.25-4z" fill="currentColor"></path><rect x="2.5" y="16.5" width="10" height="5" rx="2"></rect></svg>`;
 
     const PLUS_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12H18M12 6V18"/></svg>`;
 
