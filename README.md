@@ -96,12 +96,12 @@ The queue is shared across tabs — changes on one tab are immediately reflected
 | **⏭** button | For filter/random cells: load the next scene; for pinned scenes: restart |
 | **O** button | Increment the scene's O counter |
 | Loop button | Set the loop start, then the loop end, then clear (see [A/B Loops](#ab-loops)) |
-| Rotate button | Turn the picture 90° clockwise (see [Rotate and Flip](#rotate-and-flip)) |
-| Flip button | Mirror the picture left to right |
+| **⋯** button | Cell menu: Rotate, Flip and More of (see [Cell Menu](#cell-menu)) |
 | **O All** (top bar) | Increment O counter on all scenes |
 | **✕** button | Remove scene from the grid |
 | Pause All (top bar) | Play / pause all scenes simultaneously |
 | Focus button (top bar) | Toggle Focus Mode (justified layout, hidden UI) |
+| Shuffle button (top bar) | Move every filter, roulette and list cell on to a new scene at once |
 | Dice button (top bar) | Open roulette: roll N random scenes, of a performer or tag if you like |
 | Settings (top bar) | Quality and display preferences |
 | `F` key | Toggle Focus Mode |
@@ -174,9 +174,20 @@ Drag a cell onto another one and the two swap places. The cell you drag dims and
 
 The new order is saved to the queue, so it is the order you get the next time you open the player, and the order other devices see. In Focus Mode the tiles are laid out again in the new order.
 
+### Cell Menu
+
+The **⋯** button on each cell opens its menu, for the things you do less often.
+
+- **Rotate** and **Flip** (see below).
+- **More of** lists the scene's performers and tags. Pick one and a new cell goes up next to this one, playing their scenes and moving on through them like a filter slot. When the wall is full (16), the new cell takes this one's place. It is saved to the queue like any filter slot.
+
+### Shuffle
+
+The **Shuffle** button in the top bar moves every filter, roulette and list cell on to a new scene at once, with no repeats. Pinned scenes and image clips stay. It is greyed out when nothing on the wall moves on. You can bind it to a key in Settings.
+
 ### Rotate and Flip
 
-For a clip filmed sideways or mirrored, each cell has a **Rotate** button that turns its picture 90° clockwise per click and a **Flip** button that mirrors it left to right. `R` rotates the cell under the cursor. The buttons light up while a cell is turned or flipped; rotate it back round, or flip it again, to undo.
+For a clip filmed sideways or mirrored, a cell's menu (**⋯**) has **Rotate**, which turns its picture 90° clockwise per click, and **Flip**, which mirrors it left to right. The menu stays open, so you can click Rotate again. `R` rotates the cell under the cursor. Rotate and Flip light up while a cell is turned or flipped; rotate it back round, or flip it again, to undo.
 
 A cell turned on its side counts as the shape you see: a landscape scene turned upright is a portrait cell when the grid picks its layout, and in Focus Mode it gets a portrait tile. Turns are saved per scene (and per clip) in your browser, so a sideways video comes back the right way up next time.
 
@@ -209,6 +220,7 @@ Every shortcut is **rebindable to a keyboard key _or_ a mouse button**. Open **S
 | Toggle Focus Mode | `F` | |
 | Toggle Full Screen | _unbound_ | |
 | Open Roulette | _unbound_ | |
+| Shuffle | _unbound_ | Moves every moving cell on at once |
 
 The grid-wide **Mute All**, **Pause All**, and **O All** actions live as buttons in the top bar.
 

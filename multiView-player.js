@@ -90,6 +90,7 @@
     const ICON_COMPRESS = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L14 10M14 10H18.5M14 10V5.5M3 21L10 14M10 14H5.5M10 14V18.5"/></svg>`;
     const ICON_LOOP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M0 224c0 17.7 14.3 32 32 32s32-14.3 32-32c0-53 43-96 96-96H320v32c0 12.9 7.8 24.6 19.8 29.6s25.7 2.2 34.9-6.9l64-64c12.5-12.5 12.5-32.8 0-45.3l-64-64c-9.2-9.2-22.9-11.9-34.9-6.9S320 19.1 320 32V64H160C71.6 64 0 135.6 0 224zm512 64c0-17.7-14.3-32-32-32s-32 14.3-32 32c0 53-43 96-96 96H192V352c0-12.9-7.8-24.6-19.8-29.6s-25.7-2.2-34.9 6.9l-64 64c-12.5 12.5-12.5 32.8 0 45.3l64 64c9.2 9.2 22.9 11.9 34.9 6.9s19.8-16.6 19.8-29.6V448H352c88.4 0 160-71.6 160-160z"/></svg>`;
     const ICON_ROTATE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`;
+    const ICON_MORE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>`;
     const ICON_FLIP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 5 5-5 5V7"/><path d="m21 7-5 5 5 5V7"/><path d="M12 20v2"/><path d="M12 14v2"/><path d="M12 8v2"/><path d="M12 2v2"/></svg>`;
     // �"?�"? State �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
 
@@ -1008,8 +1009,9 @@
         { id: 'focus',          label: 'Toggle Focus Mode',       run: () => toggleFocusMode() },
         { id: 'fullscreen',     label: 'Toggle Full Screen',      run: () => toggleFullscreen() },
         { id: 'roulette',       label: 'Open Roulette',           run: () => openMenuPanel() },
+        { id: 'shuffle',        label: 'Shuffle',                 run: () => shuffleWall() },
     ];
-    const DEFAULT_KEYBINDS = { playPauseHover: '', muteHover: 'Mouse1', oHover: '', loopSetA: 'a', loopSetB: 'b', loopClear: 'l', seekBack: 'ArrowLeft', seekForward: 'ArrowRight', rotateHover: 'r', flipHover: '', focus: 'f', fullscreen: '', roulette: '' };
+    const DEFAULT_KEYBINDS = { playPauseHover: '', muteHover: 'Mouse1', oHover: '', loopSetA: 'a', loopSetB: 'b', loopClear: 'l', seekBack: 'ArrowLeft', seekForward: 'ArrowRight', rotateHover: 'r', flipHover: '', focus: 'f', fullscreen: '', roulette: '', shuffle: '' };
     // Targets where a non-left button keeps its native meaning, so a mouse
     // shortcut must NOT fire over them: links (middle-click opens a new tab) and
     // the settings/menu/volume panels (which contain their own controls). NOTE:
@@ -2678,8 +2680,11 @@
     function applyTurn(cell) {
         const turn = getTurn(cell.dataset.sceneId);
         applyTurnTo(cell, turn);
-        cell.querySelector('.mv-cell-rotate-btn')?.classList.toggle('is-active', turn.r !== 0);
-        cell.querySelector('.mv-cell-flip-btn')?.classList.toggle('is-active', turn.f);
+        const menu = document.getElementById('mv-cell-menu');
+        if (menu && menu.dataset.sceneId === cell.dataset.sceneId) {
+            menu.querySelector('.mv-cm-rotate')?.classList.toggle('is-active', turn.r !== 0);
+            menu.querySelector('.mv-cm-flip')?.classList.toggle('is-active', turn.f);
+        }
     }
 
     function turnCell(cell, quarter, flip) {
@@ -2691,24 +2696,251 @@
         detectAndApplyOrientation();
     }
 
-    function makeTurnButtons(cell) {
-        const rotateBtn = document.createElement('button');
-        rotateBtn.className = 'mv-cell-btn mv-cell-rotate-btn';
-        rotateBtn.innerHTML = ICON_ROTATE;
-        rotateBtn.title = 'Rotate';
-        rotateBtn.addEventListener('click', e => {
+    // ── Cell menu ───────────────────────────────────────────────────────
+    // The "..." button holds a tile's rarer actions, so its row keeps to the
+    // common ones: Rotate and Flip, and More of, the scene's performers and
+    // tags. Picking one adds a tile after this one that moves on through
+    // their scenes, as a filter slot does; on a full wall it takes this
+    // tile's place. The menu lives in <body>, so a small tile can't clip it.
+    function makeMoreButton(cell) {
+        const btn = document.createElement('button');
+        btn.className = 'mv-cell-btn mv-cell-more-btn';
+        btn.innerHTML = ICON_MORE;
+        btn.title = 'More';
+        btn.addEventListener('click', e => {
             e.stopPropagation();
-            turnCell(cell, 1, false);
+            openCellMenu(cell, btn);
         });
-        const flipBtn = document.createElement('button');
-        flipBtn.className = 'mv-cell-btn mv-cell-flip-btn';
-        flipBtn.innerHTML = ICON_FLIP;
-        flipBtn.title = 'Flip';
-        flipBtn.addEventListener('click', e => {
-            e.stopPropagation();
-            turnCell(cell, 0, true);
+        return btn;
+    }
+
+    // A tile's performers and tags, fetched once when its menu first opens.
+    const moreOfCache = new Map();
+    function fetchMoreOf(key) {
+        if (moreOfCache.has(key)) return moreOfCache.get(key);
+        const image = isImageKey(key);
+        const field = image ? 'findImage' : 'findScene';
+        const p = fetch('/graphql', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                query: `query($id: ID!) { ${field}(id: $id) { performers { id name } tags { id name } } }`,
+                variables: { id: image ? imageIdOf(key) : key }
+            })
+        }).then(r => r.json()).then(d => {
+            const x = d?.data?.[field];
+            return { performers: x?.performers || [], tags: x?.tags || [] };
         });
-        return [rotateBtn, flipBtn];
+        p.catch(() => moreOfCache.delete(key));
+        moreOfCache.set(key, p);
+        return p;
+    }
+
+    function closeCellMenu() {
+        document.getElementById('mv-cell-menu')?.remove();
+        document.querySelectorAll('.mv-cell-more-btn.is-open').forEach(b => b.classList.remove('is-open'));
+        document.removeEventListener('mousedown', onCellMenuOutside, true);
+        window.removeEventListener('resize', closeCellMenu);
+    }
+
+    function onCellMenuOutside(e) {
+        if (!e.target.isConnected) return;
+        if (!e.target.closest('#mv-cell-menu') && !e.target.closest('.mv-cell-more-btn')) closeCellMenu();
+    }
+
+    // Above the button when it fits, else below; scrolls when neither does.
+    function placeCellMenu(menu, btn) {
+        if (!menu.isConnected || !btn.isConnected) return;
+        const r = btn.getBoundingClientRect();
+        const vh = window.innerHeight, vw = window.innerWidth, gap = 6, edge = 8;
+        menu.style.maxHeight = '';
+        const h = menu.offsetHeight, w = menu.offsetWidth;
+        const above = r.top - gap - edge, below = vh - r.bottom - gap - edge;
+        const up = h <= above || above >= below;
+        menu.style.maxHeight = Math.max(120, up ? above : below) + 'px';
+        menu.style.top = up ? '' : (r.bottom + gap) + 'px';
+        menu.style.bottom = up ? (vh - r.top + gap) + 'px' : '';
+        menu.style.left = Math.max(edge, Math.min(vw - w - edge, r.right - w)) + 'px';
+    }
+
+    function openCellMenu(cell, btn) {
+        const id = cell.dataset.sceneId;
+        const open = document.getElementById('mv-cell-menu');
+        closeCellMenu();
+        if (open && open.dataset.sceneId === id) return;
+
+        const menu = document.createElement('div');
+        menu.id = 'mv-cell-menu';
+        menu.dataset.sceneId = id;
+
+        const turnRow = document.createElement('div');
+        turnRow.className = 'mv-cm-row';
+        const turnBtn = (cls, icon, text, quarter, flip) => {
+            const b = document.createElement('button');
+            b.className = 'mv-cm-btn ' + cls;
+            b.innerHTML = icon + `<span>${text}</span>`;
+            b.addEventListener('click', () => turnCell(cellFor(id), quarter, flip));
+            return b;
+        };
+        const turn = getTurn(id);
+        const rotateBtn = turnBtn('mv-cm-rotate', ICON_ROTATE, 'Rotate', 1, false);
+        const flipBtn = turnBtn('mv-cm-flip', ICON_FLIP, 'Flip', 0, true);
+        rotateBtn.classList.toggle('is-active', turn.r !== 0);
+        flipBtn.classList.toggle('is-active', turn.f);
+        turnRow.append(rotateBtn, flipBtn);
+
+        const heading = document.createElement('div');
+        heading.className = 'mv-cm-heading';
+        heading.textContent = 'More of';
+        const list = document.createElement('div');
+        list.className = 'mv-cm-list';
+        list.textContent = 'Loading…';
+        const note = document.createElement('div');
+        note.className = 'mv-cm-note';
+        const sayRoom = () => {
+            note.textContent = queue.length >= MAX_TILES ? 'The wall is full, so it takes this tile\'s place.' : 'Adds a tile after this one.';
+            note.classList.remove('is-error');
+        };
+        sayRoom();
+        menu.append(turnRow, heading, list, note);
+        document.body.appendChild(menu);
+        btn.classList.add('is-open');
+        placeCellMenu(menu, btn);
+        document.addEventListener('mousedown', onCellMenuOutside, true);
+        window.addEventListener('resize', closeCellMenu);
+
+        fetchMoreOf(id).then(({ performers, tags }) => {
+            if (!menu.isConnected) return;
+            list.innerHTML = '';
+            const group = (label, items, kind) => {
+                if (!items.length) return;
+                const g = document.createElement('div');
+                g.className = 'mv-cm-group';
+                g.textContent = label;
+                list.appendChild(g);
+                for (const it of items) {
+                    const b = document.createElement('button');
+                    b.className = 'mv-cm-item';
+                    b.textContent = it.name;
+                    b.title = it.name;
+                    b.addEventListener('click', async () => {
+                        list.querySelectorAll('.mv-cm-item').forEach(x => { x.disabled = true; });
+                        note.textContent = 'Finding a scene…';
+                        let why = null;
+                        try { why = await addMoreOf(id, kind, { id: String(it.id), name: it.name }); }
+                        catch { why = 'Stash did not answer. Try again.'; }
+                        if (!why) { closeCellMenu(); return; }
+                        if (!menu.isConnected) return;
+                        list.querySelectorAll('.mv-cm-item').forEach(x => { x.disabled = false; });
+                        note.textContent = why;
+                        note.classList.add('is-error');
+                    });
+                    list.appendChild(b);
+                }
+            };
+            group('Performers', performers, 'performer');
+            group('Tags', tags, 'tag');
+            if (!performers.length && !tags.length) list.textContent = 'No performers or tags.';
+            placeCellMenu(menu, btn);
+        }).catch(() => {
+            if (menu.isConnected) list.textContent = 'Stash did not answer.';
+        });
+    }
+
+    // More of: a tile that moves on through a performer's or a tag's scenes,
+    // after `id`, or in its place when the wall is full. Returns why not, or
+    // null.
+    async function addMoreOf(id, kind, entity) {
+        const filter = kind === 'performer' ? { performerId: entity.id } : { tagId: entity.id };
+        const item = { type: 'filter', filter };
+        const [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]));
+        if (!pick) return `No scenes of ${entity.name} that aren't on the wall already.`;
+        const idx = queue.indexOf(id);
+        if (idx < 0 || queue.includes(pick)) return null;
+        const ref = slotRefOf(id);
+        const slot = () => ({ type: 'filter', filter: { ...filter } });
+        const full = queue.length >= MAX_TILES;
+        // The same change to the local cache and, read-modify-write, to config.
+        const change = items => {
+            const k = slotIndexFor(items, ref.id, ref.filterItem, ref.rank);
+            if (full) {
+                if (k < 0) return null;
+                items[k] = slot();
+            } else {
+                if (items.length >= MAX_TILES) return null;
+                items.splice(k < 0 ? items.length : k + 1, 0, slot());
+            }
+            return items;
+        };
+        const raw = change(getQueue());
+        if (raw) saveQueue(raw);
+        mutateConfigQueue(change);
+        if (full) {
+            // As when a tile moves on: the new scene keeps this one's sound.
+            queue[idx] = pick;
+            filterBackedCells.delete(id);
+            if (unmutedIds.has(id)) { unmutedIds.delete(id); unmutedIds.add(pick); }
+        } else {
+            queue.splice(idx + 1, 0, pick);
+        }
+        filterBackedCells.set(pick, item);
+        await loadSceneMeta([pick]);
+        render();
+        return null;
+    }
+
+    // ── Shuffle ─────────────────────────────────────────────────────────
+    // Every tile that moves on does, at once: one ask per kind of tile, so
+    // the new scenes don't repeat, and one render. A scene Auto Next has
+    // ready goes in first.
+    const movable = id => filterBackedCells.has(id) && !isImageKey(id);
+    async function shuffleWall() {
+        const ids = queue.filter(id => movable(id) && !advancing.has(id));
+        if (!ids.length) return;
+        ids.forEach(id => advancing.add(id));
+        try {
+            const groups = new Map();
+            for (const id of ids) {
+                const item = filterBackedCells.get(id);
+                const k = JSON.stringify(item.filter || {});
+                if (!groups.has(k)) groups.set(k, { item, ids: [] });
+                groups.get(k).ids.push(id);
+            }
+            const moves = new Map();   // old id -> new id
+            const taken = () => new Set([...queue, ...pickedAhead(), ...moves.values()]);
+            for (const { item, ids: some } of groups.values()) {
+                const need = [];
+                for (const id of some) {
+                    const ahead = cellFor(id)?._mvAuto?.next;
+                    if (ahead && !queue.includes(ahead) && ![...moves.values()].includes(ahead)) moves.set(id, ahead);
+                    else need.push(id);
+                }
+                if (!need.length) continue;
+                const picks = await resolveFilterScenes(item, need.length, taken());
+                need.forEach((id, i) => { if (picks[i]) moves.set(id, picks[i]); });
+            }
+            const done = [];
+            for (const [id, newId] of moves) {
+                const qIdx = queue.indexOf(id);
+                if (qIdx < 0 || queue.includes(newId)) continue;
+                const item = filterBackedCells.get(id);
+                filterBackedCells.delete(id);
+                filterBackedCells.set(newId, item);
+                if (unmutedIds.has(id)) { unmutedIds.delete(id); unmutedIds.add(newId); }
+                queue[qIdx] = newId;
+                done.push(newId);
+            }
+            if (!done.length) return;
+            await loadSceneMeta(done);
+            render();
+        } finally {
+            ids.forEach(id => advancing.delete(id));
+        }
+    }
+
+    function refreshShuffleBtn() {
+        const btn = document.getElementById('mv-shuffle-btn');
+        if (btn) btn.disabled = !queue.some(movable);
     }
 
     // A tile's picture: its own video (not a crossfade's old one, which sits
@@ -3265,7 +3497,7 @@
             e.stopPropagation();
             removeScene(key);
         });
-        controls.append(oBtn, ...makeTurnButtons(cell), removeBtn);
+        controls.append(oBtn, makeMoreButton(cell), removeBtn);
         overlay.append(titleEl);
 
         // A video clip can pause; a GIF can't.
@@ -3295,6 +3527,10 @@
         const grid = document.getElementById('mv-grid');
         const empty = document.getElementById('mv-empty');
         const titleEl = document.getElementById('mv-title');
+
+        refreshShuffleBtn();
+        const menuFor = document.getElementById('mv-cell-menu')?.dataset.sceneId;
+        if (menuFor && !queue.includes(menuFor)) closeCellMenu();
 
         if (queue.length === 0) {
             finishLeaving();
@@ -3672,9 +3908,9 @@
             centerControls.className = 'mv-cell-center-controls';
             centerControls.append(prevBtn, playPauseBtn, nextBtn);
 
-            const turnBtns = makeTurnButtons(cell);
-            if (isFilterBacked) controls.append(oBtn, ...turnBtns, audioBtn, removeBtn);
-            else                controls.append(loopBadge, oBtn, loopBtn, ...turnBtns, audioBtn, removeBtn);
+            const moreBtn = makeMoreButton(cell);
+            if (isFilterBacked) controls.append(oBtn, moreBtn, audioBtn, removeBtn);
+            else                controls.append(loopBadge, oBtn, loopBtn, moreBtn, audioBtn, removeBtn);
             overlay.append(sceneTitleEl, centerControls, controls);
 
             // Volume popup (direct child of cell, not overlay)
@@ -4353,6 +4589,7 @@
         document.getElementById('mv-fullscreen-btn').addEventListener('click', toggleFullscreen);
         document.getElementById('mv-settings-btn').addEventListener('click', openSettingsModal);
         document.getElementById('mv-roulette-btn').addEventListener('click', openMenuPanel);
+        document.getElementById('mv-shuffle-btn')?.addEventListener('click', () => shuffleWall());
         setInterval(autoTick, AUTO_TICK_MS);
         document.addEventListener('fullscreenchange', applyFullscreenIcon);
         applyFullscreenIcon();
@@ -4361,6 +4598,7 @@
             // and stand down while a rebind capture is grabbing the next key.
             if (keybindCaptureActive) return;
             if (swapDrag && e.key === 'Escape') { endSwapDrag(false); return; }
+            if (e.key === 'Escape' && document.getElementById('mv-cell-menu')) { closeCellMenu(); return; }
             const tag = e.target.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
             const binding = normalizeKey(e.key);
