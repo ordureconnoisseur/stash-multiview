@@ -557,8 +557,14 @@
     // Like resolveQueue but reuses currently-playing IDs for existing filter slots
     // so adding a scene from Stash doesn't interrupt videos already playing.
     async function resolveQueuePreserving(rawQueue) {
+        // The pools go in wall order, so the n-th slot with a filter keeps
+        // the n-th tile showing it, and render(), which never moves a tile,
+        // agrees with `queue`. filterBackedCells' own order drifts: a tile
+        // that moves on goes to its end, and a swap leaves it alone.
         const available = new Map();
-        for (const [id, item] of filterBackedCells) {
+        for (const id of new Set(queue)) {
+            const item = filterBackedCells.get(id);
+            if (!item) continue;
             const key = JSON.stringify(item.filter || {});
             if (!available.has(key)) available.set(key, []);
             available.get(key).push(id);
@@ -645,6 +651,7 @@
     let swapDrag = null;   // { source, x, y, active, target }
 
     function startSwapDrag(e) {
+        if (swapDrag) endSwapDrag(false);   // its mouseup never came
         if (e.button !== 0 || e.target.closest(SWAP_EXCLUDE)) return;
         const source = e.target.closest('#mv-grid > .mv-cell');
         if (!source || queue.length < 2) return;
@@ -654,6 +661,9 @@
     function moveSwapDrag(e) {
         const d = swapDrag;
         if (!d) return;
+        // The button is up, so the mouseup went somewhere else (a native
+        // drag, a release outside the page): the drag is over.
+        if ((e.buttons & 1) === 0) { endSwapDrag(false); return; }
         if (!d.active) {
             if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < SWAP_DRAG_PX) return;
             if (!d.source.isConnected) { swapDrag = null; return; }
@@ -716,9 +726,13 @@
         grid.replaceChild(mark, cellA);
         grid.replaceChild(cellA, cellB);
         grid.replaceChild(cellB, mark);
-        const raw = swapStored(getQueue());
-        if (raw) saveQueue(raw);
-        mutateConfigQueue(swapStored);
+        // Two tiles of one filter have identical slots: the stored queue
+        // stays as it is, and `queue` alone keeps their order.
+        if (!sameFilter(a.filterItem, b.filterItem)) {
+            const raw = swapStored(getQueue());
+            if (raw) saveQueue(raw);
+            mutateConfigQueue(swapStored);
+        }
         detectAndApplyOrientation();
     }
 
@@ -3993,7 +4007,7 @@
             // Let modified chords (Ctrl/Cmd/Alt) and typing in fields pass through,
             // and stand down while a rebind capture is grabbing the next key.
             if (keybindCaptureActive) return;
-            if (swapDrag && e.key === 'Escape') { endSwapDrag(false); return; }
+            if (swapDrag?.active && e.key === 'Escape') { endSwapDrag(false); return; }
             const tag = e.target.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
             const binding = normalizeKey(e.key);
