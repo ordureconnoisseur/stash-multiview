@@ -2387,7 +2387,10 @@
             if (nextBtn) nextBtn.title = `Next video (auto in ${Math.ceil(left)} s)`;
             if (left > AUTO_READY_S) s.missed = false;   // a longer setting chosen meanwhile
             else if (!s.next && !s.picking && !s.missed) pickAhead(cell, s);
-            if (left <= 0 && !s.moving) {
+            // Not while a Next or Shuffle moves it: advanceFilterCell would
+            // return at once and leave it `moving` for good. Its turn is
+            // still up after, if that didn't move it.
+            if (left <= 0 && !s.moving && !advancing.has(id)) {
                 s.moving = true;
                 advanceFilterCell(id, { auto: true });
             }
