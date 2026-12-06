@@ -513,9 +513,10 @@
     // scenes: picked one by one, a filter with a few dozen matches handed
     // two slots the same scene, and the grid shows one cell per scene, so
     // the wall came up short.
-    async function resolveFilterScenes(item, count, exclude = new Set()) {
+    // `strict`: throw when Stash doesn't answer, rather than find nothing.
+    async function resolveFilterScenes(item, count, exclude = new Set(), { strict = false } = {}) {
         if (count <= 0) return [];
-        if (isListFilter(item.filter)) return resolveListScenes(item.filter, count, exclude);
+        if (isListFilter(item.filter)) return resolveListScenes(item.filter, count, exclude, strict);
         try {
             const f = item.filter || {};
             const findFilter = { per_page: Math.min(100, count + exclude.size + 2), sort: 'random' };
@@ -531,9 +532,11 @@
                 })
             });
             const data = await res.json();
-            const ids = (data?.data?.findScenes?.scenes || []).map(s => String(s.id));
+            const found = data?.data?.findScenes;
+            if (!res.ok || !found) throw new Error('findScenes');
+            const ids = found.scenes.map(s => String(s.id));
             return [...new Set(ids)].filter(id => !exclude.has(id)).slice(0, count);
-        } catch { return []; }
+        } catch (e) { if (strict) throw e; return []; }
     }
 
     // ── List slots ──────────────────────────────────────────────────────
@@ -590,11 +593,11 @@
         else listCursor.set(mark.key, mark.at);
     }
 
-    async function resolveListScenes(f, count, exclude) {
+    async function resolveListScenes(f, count, exclude, strict = false) {
         const key = JSON.stringify(f);
         let at = listCursor.has(key) ? listCursor.get(key) : Math.max(0, f.from | 0);
         const out = [];
-        let seen = 0, total = 0;
+        let seen = 0, total = 0, failed = null;
         try {
             for (let round = 0; round < 20 && out.length < count; round++) {
                 const page = Math.floor(at / LIST_PAGE);
@@ -610,8 +613,9 @@
                 }
                 if (seen >= n) break;   // been all the way round
             }
-        } catch { /* Stash didn't answer: what we have */ }
+        } catch (e) { failed = e; /* Stash didn't answer: what we have */ }
         listCursor.set(key, total ? at % total : at);
+        if (strict && failed && !out.length) throw failed;
         return out;
     }
 
@@ -2990,7 +2994,7 @@
     async function addMoreOf(id, kind, entity) {
         const filter = kind === 'performer' ? { performerId: entity.id } : { tagId: entity.id };
         const item = { type: 'filter', filter };
-        const [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]));
+        const [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]), { strict: true });
         if (!pick) return `No scenes of ${entity.name} that aren't on the wall already.`;
         const idx = queue.indexOf(id);
         if (idx < 0 || queue.includes(pick)) return null;
@@ -4440,7 +4444,7 @@
         const pinned = queue.filter(id => !filterBackedCells.has(id));
         const n = Math.min(count, MAX_TILES - (adding ? queue.length : pinned.length));
         if (n <= 0) return 'The wall is full (16). Remove a tile to add more.';
-        const ids = await resolveFilterScenes(item, n, new Set(adding ? queue : pinned));
+        const ids = await resolveFilterScenes(item, n, new Set(adding ? queue : pinned), { strict: true });
         if (!ids.length) {
             const what = wantLabel(want);
             const unplayed = want.unplayed ? 'unplayed ' : '';
