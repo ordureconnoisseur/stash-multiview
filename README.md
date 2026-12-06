@@ -52,9 +52,16 @@ To add a filter slot: enable Picking Mode, apply your search in Stash, then clic
 
 ### Roulette Mode
 
-In the player, click the **dice button** in the top bar (left of Settings) to open the roulette menu. Use the slider to choose how many random scenes to load (1–16), then click **Roll**. Your last count is remembered.
+In the player, click the **dice button** in the top bar (left of Settings) to open the roulette menu. Use the slider to choose how many random scenes to load, then click **Roll**.
 
-Roulette cells behave like filter slots: each cell shows a **Random:** label and automatically advances to a fresh random scene when the current one ends — no repeats.
+- **Performer** and **Tag**: type to search, as in Stash's own pickers, and pick one to roll only their scenes. Pick both for a performer's scenes with that tag. Leave them empty for any scene; the **×** on a chosen one clears it.
+- **Unplayed only**: only scenes with a play count of 0.
+- **Replace** swaps out every cell that moves on (filter, roulette and list cells) for the roll. Pinned scenes and image clips stay, so the slider goes up to the room they leave.
+- **Add** keeps the wall and adds the roll, up to 16 cells.
+
+The menu remembers the count, the performer, the tag, Unplayed only and Replace or Add. If nothing matches (say every unplayed scene is already on the wall), it stays open and says so.
+
+Roulette cells behave like filter slots: each cell shows a **Random:** label (**Filter:** when you picked a performer or tag) and automatically advances to a fresh scene of the same kind when the current one ends, with no repeats.
 
 ### Scene Detail Page
 
@@ -95,7 +102,7 @@ The queue is shared across tabs — changes on one tab are immediately reflected
 | **✕** button | Remove scene from the grid |
 | Pause All (top bar) | Play / pause all scenes simultaneously |
 | Focus button (top bar) | Toggle Focus Mode (justified layout, hidden UI) |
-| Dice button (top bar) | Open roulette — load N random scenes |
+| Dice button (top bar) | Open roulette: roll N random scenes, of a performer or tag if you like |
 | Settings (top bar) | Quality and display preferences |
 | `F` key | Toggle Focus Mode |
 | `A` / `B` keys | Mark the loop start / end on the cell under the cursor |

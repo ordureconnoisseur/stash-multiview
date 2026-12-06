@@ -4,6 +4,8 @@
     const STORAGE_KEY = 'stash-multiview-queue';
     const ROULETTE_COUNT_KEY = 'stash-multiview-roulette-count';
     const ROULETTE_MODE_KEY = 'stash-multiview-roulette-mode'; // 'replace' | 'add'
+    // Roulette's last performer, tag and Unplayed only.
+    const ROULETTE_WANT_KEY = 'stash-multiview-roulette-want';
     const SETTINGS_KEY = 'stash-multiview-settings';
 
     // Stall recovery tuning. A stalled transcode is re-sourced from the
@@ -31,6 +33,8 @@
     // Hide the hover overlay/controls and the cursor after the pointer sits
     // still this long, like a video player. Any movement restores them.
     const IDLE_HIDE_MS = 2500;
+    // The most tiles on a wall: scenes, filter slots and clips together.
+    const MAX_TILES = 16;
     // Auto Next's choices, in seconds of play (0: off).
     const AUTO_CHOICES = [0, 30, 60, 120, 300];
 
@@ -3996,56 +4000,76 @@
 
     // �"?�"? Roulette �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
 
-    // mode 'replace' (default): the roll overwrites the whole grid with `count`
-    // random scenes. mode 'add': append up to `count` random scenes to the
-    // current grid (filter cards and all), capped at 16 and skipping scenes
-    // already on screen — lets you mix a random roll alongside curated slots.
-    async function loadRoulette(count, mode = 'replace') {
-        try {
-            const adding = mode === 'add';
-            const want = adding ? Math.min(count, 16 - queue.length) : count;
-            if (want <= 0) return;
-            // In add mode fetch a buffer so we can drop scenes already on the grid.
-            const perPage = adding ? want + queue.length : want;
-            const res = await fetch('/graphql', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    query: `query { findScenes(filter: { per_page: ${perPage}, sort: "random" }, scene_filter: { file_count: { value: 0, modifier: GREATER_THAN } }) { scenes { id } } }`
-                })
-            });
-            const data = await res.json();
-            let ids = (data?.data?.findScenes?.scenes || []).map(s => String(s.id));
-            const rouletteFilter = { type: 'filter', filter: {} };
+    // Scenes never played, as a c-param (the iPhone app's is the same).
+    const UNPLAYED_C = '("type":"play_count","modifier":"EQUALS","value":("value":0))';
 
-            if (adding) {
-                const have = new Set(queue);
-                ids = ids.filter(id => !have.has(id)).slice(0, want);
-                if (!ids.length) return;
-                ids.forEach(id => filterBackedCells.set(id, rouletteFilter));
-                queue = [...queue, ...ids];
-                // Append matching empty-filter slots to config (RMW) so a
-                // reload reproduces them and other clients see the change.
-                await mutateConfigQueue(items => {
-                    const room = 16 - items.length;
-                    for (let i = 0; i < Math.min(ids.length, room); i++) {
-                        items.push({ type: 'filter', filter: {} });
-                    }
-                    return items;
-                });
-            } else {
-                ids = ids.slice(0, want);
-                if (!ids.length) return;
-                // Replace is a deliberate full reset of the queue to fresh
-                // random filter slots.
-                await mutateConfigQueue(() => ids.map(() => ({ type: 'filter', filter: {} })));
-                filterBackedCells.clear();
-                ids.forEach(id => filterBackedCells.set(id, rouletteFilter));
-                queue = ids;
-            }
-            await loadSceneMeta(ids);
-            render();
-        } catch {}
+    // Roulette's choice: { performer: {id, name} | null, tag: ..., unplayed }.
+    function loadRouletteWant() {
+        try {
+            const w = JSON.parse(localStorage.getItem(ROULETTE_WANT_KEY) || '{}');
+            const named = x => x && x.id ? { id: String(x.id), name: String(x.name || '') } : null;
+            return { performer: named(w.performer), tag: named(w.tag), unplayed: !!w.unplayed };
+        } catch { return { performer: null, tag: null, unplayed: false }; }
+    }
+
+    function saveRouletteWant(w) {
+        try { localStorage.setItem(ROULETTE_WANT_KEY, JSON.stringify(w)); } catch {}
+    }
+
+    // The filter slot a roll's tiles move on through: random scenes, of the
+    // performer and/or tag when one is chosen, never played with Unplayed only.
+    function rouletteFilter(w) {
+        const f = {};
+        if (w.performer) f.performerId = w.performer.id;
+        if (w.tag) f.tagId = w.tag.id;
+        if (w.unplayed) f.c = [UNPLAYED_C];
+        return f;
+    }
+
+    // "Anna tagged Outdoor", "Anna", "Outdoor", or "" for anything.
+    function wantLabel(w) {
+        const p = w.performer?.name, t = w.tag?.name;
+        return p && t ? `${p} tagged ${t}` : (p || t || '');
+    }
+
+    // mode 'replace' (default): the roll takes the place of every tile that
+    // moves on (filter, roulette and list tiles); pinned scenes and image
+    // clips stay. mode 'add': up to `count` more, as room allows (16 in all).
+    // Either way the new tiles skip scenes already on the wall. Returns why
+    // nothing came, or null.
+    async function loadRoulette(count, mode, want) {
+        const adding = mode === 'add';
+        const filter = rouletteFilter(want);
+        const item = { type: 'filter', filter };
+        const pinned = queue.filter(id => !filterBackedCells.has(id));
+        const n = Math.min(count, MAX_TILES - (adding ? queue.length : pinned.length));
+        if (n <= 0) return 'The wall is full (16). Remove a tile to add more.';
+        const ids = await resolveFilterScenes(item, n, new Set(adding ? queue : pinned));
+        if (!ids.length) {
+            const what = wantLabel(want);
+            const unplayed = want.unplayed ? 'unplayed ' : '';
+            return what ? `No ${unplayed}scenes of ${what} that aren't on the wall already.`
+                : `No ${unplayed}scenes that aren't on the wall already.`;
+        }
+        const slot = () => ({ type: 'filter', filter: JSON.parse(JSON.stringify(filter)) });
+        if (adding) {
+            queue = [...queue, ...ids];
+            // Matching slots appended to config (RMW), so a reload brings
+            // them back and other clients see the change.
+            mutateConfigQueue(items => {
+                const room = MAX_TILES - items.length;
+                for (let i = 0; i < Math.min(ids.length, room); i++) items.push(slot());
+                return items;
+            });
+        } else {
+            for (const id of queue) if (filterBackedCells.has(id)) filterBackedCells.delete(id);
+            queue = [...pinned, ...ids];
+            mutateConfigQueue(items => [...items.filter(it => fixedKeyOf(it) !== null), ...ids.map(slot)].slice(0, MAX_TILES));
+        }
+        ids.forEach(id => filterBackedCells.set(id, item));
+        await loadSceneMeta(ids);
+        render();
+        return null;
     }
 
     // �"?�"? Menu panel �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
@@ -4082,6 +4106,22 @@
 
         sliderRow.append(countDisplay, slider);
 
+        // What to roll: a performer and/or a tag (any when empty), and
+        // whether only scenes never played.
+        const want = loadRouletteWant();
+        const performerPick = makeEntityPicker('performer', want.performer, v => { want.performer = v; saveRouletteWant(want); });
+        const tagPick = makeEntityPicker('tag', want.tag, v => { want.tag = v; saveRouletteWant(want); });
+        const unplayedRow = document.createElement('label');
+        unplayedRow.className = 'mv-menu-check';
+        const unplayedBox = document.createElement('input');
+        unplayedBox.type = 'checkbox';
+        unplayedBox.className = 'mv-toggle';
+        unplayedBox.checked = want.unplayed;
+        unplayedBox.addEventListener('change', () => { want.unplayed = unplayedBox.checked; saveRouletteWant(want); });
+        const unplayedText = document.createElement('span');
+        unplayedText.textContent = 'Unplayed only';
+        unplayedRow.append(unplayedText, unplayedBox);
+
         // Replace / Add mode toggle.
         let rollMode = localStorage.getItem(ROULETTE_MODE_KEY) === 'add' ? 'add' : 'replace';
         const modeRow = document.createElement('div');
@@ -4093,11 +4133,19 @@
         const rollBtn = document.createElement('button');
         rollBtn.className = 'mv-menu-roll-btn';
         rollBtn.textContent = 'Roll';
-        rollBtn.addEventListener('click', () => {
+        rollBtn.addEventListener('click', async () => {
             const count = parseInt(slider.value);
             localStorage.setItem(ROULETTE_COUNT_KEY, count);
-            closeMenuPanel();
-            loadRoulette(count, rollMode);
+            rollBtn.disabled = true;
+            rollBtn.textContent = 'Rolling…';
+            let note = null;
+            try { note = await loadRoulette(count, rollMode, want); }
+            catch { note = 'Stash did not answer. Try again.'; }
+            if (!note) { closeMenuPanel(); return; }
+            rollBtn.disabled = false;
+            rollBtn.textContent = 'Roll';
+            hint.textContent = note;
+            hint.classList.add('is-note');
         });
 
         const applyMode = m => {
@@ -4105,20 +4153,24 @@
             localStorage.setItem(ROULETTE_MODE_KEY, m);
             modeBtns.replace.classList.toggle('active', m === 'replace');
             modeBtns.add.classList.toggle('active', m === 'add');
+            hint.classList.remove('is-note');
+            // Cap the slider at the room there is: 16 in all, less what
+            // stays (everything for Add; pinned scenes and clips for Replace).
+            const pinned = queue.filter(id => !filterBackedCells.has(id)).length;
+            const spare = Math.max(0, MAX_TILES - (m === 'add' ? queue.length : pinned));
+            slider.max = Math.max(1, spare);
+            slider.disabled = rollBtn.disabled = spare <= 0;
+            if (parseInt(slider.value) > spare) slider.value = String(Math.max(1, spare));
             if (m === 'add') {
-                // Cap the slider at the number of free slots — you can only add
-                // as many as there's room for (16 total).
-                const spare = Math.max(0, 16 - queue.length);
-                slider.max = Math.max(1, spare);
-                slider.disabled = rollBtn.disabled = spare <= 0;
-                if (parseInt(slider.value) > spare) slider.value = String(Math.max(1, spare));
                 hint.textContent = spare <= 0
-                    ? 'Grid is full (16). Remove a scene to add more.'
-                    : `Adds random scenes — ${spare} slot${spare === 1 ? '' : 's'} free.`;
+                    ? 'The wall is full (16). Remove a tile to add more.'
+                    : `Adds tiles. ${spare} free.`;
             } else {
-                slider.max = 16;
-                slider.disabled = rollBtn.disabled = false;
-                hint.textContent = 'Replaces every slot, including filter cards.';
+                hint.textContent = spare <= 0
+                    ? 'The wall is all pinned scenes (16). Remove one to roll.'
+                    : pinned
+                        ? `Swaps out the moving tiles. ${pinned} pinned stay${pinned === 1 ? 's' : ''}.`
+                        : 'Swaps out the moving tiles.';
             }
             countDisplay.textContent = slider.value;
         };
@@ -4132,7 +4184,7 @@
         });
         applyMode(rollMode);
 
-        rouletteSection.append(heading, sliderRow, modeRow, hint, rollBtn);
+        rouletteSection.append(heading, sliderRow, performerPick, tagPick, unplayedRow, modeRow, hint, rollBtn);
         panel.appendChild(rouletteSection);
         document.body.appendChild(panel);
 
@@ -4141,12 +4193,130 @@
         }, 0);
     }
 
+    // A search box for a performer or a tag, as Stash's own pickers: names
+    // that start with what's typed first, then by how many scenes they have.
+    // Chosen, it shows as a chip with a clear button. `onChange(null)` clears.
+    const PICK_SHOWN = 8;
+    async function searchEntities(kind, q) {
+        const field = kind === 'performer' ? 'findPerformers' : 'findTags';
+        const list = kind === 'performer' ? 'performers' : 'tags';
+        const extra = kind === 'performer' ? 'disambiguation' : '';
+        const res = await fetch('/graphql', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                query: `query($f: FindFilterType) { ${field}(filter: $f) { ${list} { id name scene_count ${extra} } } }`,
+                variables: { f: { q, per_page: 25, sort: 'scenes_count', direction: 'DESC' } }
+            })
+        });
+        const data = await res.json();
+        const items = data?.data?.[field]?.[list] || [];
+        const lq = q.trim().toLowerCase();
+        const rank = it => {
+            const n = it.name.toLowerCase();
+            return n === lq ? 0 : n.startsWith(lq) ? 1 : n.split(/\s+/).some(w => w.startsWith(lq)) ? 2 : 3;
+        };
+        return items.map((it, i) => ({ it, r: lq ? rank(it) : 0, i }))
+            .sort((a, b) => a.r - b.r || a.i - b.i)
+            .slice(0, PICK_SHOWN).map(x => x.it);
+    }
+
+    function makeEntityPicker(kind, chosen, onChange) {
+        const wrap = document.createElement('div');
+        wrap.className = 'mv-pick';
+        const anyText = kind === 'performer' ? 'Any performer' : 'Any tag';
+        let timer = 0, asked = 0, active = -1, shown = [];
+
+        const showChip = v => {
+            wrap.innerHTML = '';
+            const chip = document.createElement('div');
+            chip.className = 'mv-pick-chip';
+            const name = document.createElement('span');
+            name.className = 'mv-pick-name';
+            name.textContent = v.name;
+            name.title = v.name;
+            const clear = document.createElement('button');
+            clear.className = 'mv-pick-clear';
+            clear.innerHTML = ICON_REMOVE;
+            clear.title = kind === 'performer' ? 'Any performer' : 'Any tag';
+            clear.addEventListener('click', () => { onChange(null); showInput(true); });
+            chip.append(name, clear);
+            wrap.appendChild(chip);
+        };
+
+        const showInput = focus => {
+            wrap.innerHTML = '';
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'mv-pick-input';
+            input.placeholder = anyText;
+            input.spellcheck = false;
+            input.autocomplete = 'off';
+            const list = document.createElement('div');
+            list.className = 'mv-pick-list';
+            const choose = v => { onChange(v); showChip(v); };
+            const paint = () => {
+                list.innerHTML = '';
+                shown.forEach((it, i) => {
+                    const b = document.createElement('button');
+                    b.className = 'mv-pick-item' + (i === active ? ' is-active' : '');
+                    const nm = document.createElement('span');
+                    nm.textContent = it.name + (it.disambiguation ? ` (${it.disambiguation})` : '');
+                    const ct = document.createElement('span');
+                    ct.className = 'mv-pick-count';
+                    ct.textContent = it.scene_count;
+                    b.append(nm, ct);
+                    // mousedown, so it lands before the input's blur closes the list.
+                    b.addEventListener('mousedown', e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        choose({ id: String(it.id), name: it.name });
+                    });
+                    list.appendChild(b);
+                });
+                list.classList.toggle('is-open', shown.length > 0 && document.activeElement === input);
+            };
+            const search = () => {
+                const n = ++asked;
+                searchEntities(kind, input.value).then(items => {
+                    if (n !== asked) return;
+                    shown = items;
+                    active = items.length ? 0 : -1;
+                    paint();
+                }).catch(() => {});
+            };
+            input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 200); });
+            input.addEventListener('focus', search);
+            input.addEventListener('blur', () => list.classList.remove('is-open'));
+            input.addEventListener('keydown', e => {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (!shown.length) return;
+                    active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
+                    paint();
+                } else if (e.key === 'Enter' && shown[active]) {
+                    e.preventDefault();
+                    choose({ id: String(shown[active].id), name: shown[active].name });
+                } else if (e.key === 'Escape') {
+                    list.classList.remove('is-open');
+                }
+            });
+            wrap.append(input, list);
+            if (focus) input.focus();
+        };
+
+        if (chosen) showChip(chosen); else showInput(false);
+        return wrap;
+    }
+
     function closeMenuPanel() {
         document.getElementById('mv-menu-panel')?.remove();
         document.removeEventListener('mousedown', onMenuOutsideClick);
     }
 
     function onMenuOutsideClick(e) {
+        // A press on something the panel has just replaced is still inside it.
+        if (!e.target.isConnected) return;
         if (!e.target.closest('#mv-menu-panel') && !e.target.closest('#mv-roulette-btn')) {
             closeMenuPanel();
         }
