@@ -2906,10 +2906,12 @@
             };
             group('Performers', performers, 'performer');
             group('Tags', tags, 'tag');
-            if (!performers.length && !tags.length) list.textContent = 'No performers or tags.';
+            if (!performers.length && !tags.length) { list.textContent = 'No performers or tags.'; note.remove(); }
             placeCellMenu(menu, btn);
         }).catch(() => {
-            if (menu.isConnected) list.textContent = 'Stash did not answer.';
+            if (!menu.isConnected) return;
+            list.textContent = 'Stash did not answer.';
+            note.remove();
         });
     }
 
