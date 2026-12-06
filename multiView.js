@@ -535,6 +535,13 @@
         clearBtn.title = total ? 'Clear queue' : 'Disable picking mode';
     }
 
+    // Writing text, even the same text, swaps the text node: a change the
+    // page's MutationObserver sees, which runs the inject functions (and so
+    // this) again, forever.
+    function setText(el, text) {
+        if (el.textContent !== text) el.textContent = text;
+    }
+
     // ?"??"? Filter add button ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?
 
     function updateFilterBtn(btn) {
@@ -543,7 +550,7 @@
         let badge = btn.querySelector('.mv-filter-badge');
         if (count > 0) {
             if (!badge) { badge = document.createElement('span'); badge.className = 'mv-filter-badge'; btn.appendChild(badge); }
-            badge.textContent = String(count);
+            setText(badge, String(count));
         } else if (badge) {
             badge.remove();
         }
@@ -711,7 +718,7 @@
         let badge = btn.querySelector('.mv-play-list-count');
         if (picked) {
             if (!badge) { badge = document.createElement('span'); badge.className = 'mv-play-list-count'; btn.appendChild(badge); }
-            badge.textContent = String(Math.min(picked, MAX_QUEUE));
+            setText(badge, String(Math.min(picked, MAX_QUEUE)));
         } else if (badge) {
             badge.remove();
         }
