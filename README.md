@@ -119,7 +119,7 @@ The wall is shared across tabs: a change on one shows on the others at once.
 | **⏭** button | On a moving tile: go on to the next scene. Greyed on your picks, which stay on their scene |
 | **O** button | Increment the scene's O counter |
 | Loop button | Set the loop start, then the loop end, then clear (see [A/B Loops](#ab-loops)) |
-| **⋯** button | Tile menu: Keep this scene, Rotate, Flip, More of and Remove tile (see [Tile Menu](#tile-menu)) |
+| **⋯** button | Tile menu: Keep this scene, Rotate, Flip, Another tile of this scene, More of and Remove tile (see [Tile Menu](#tile-menu)) |
 | **O All** (top bar) | Add an O to every scene on the wall (see [Undo](#undo)) |
 | **✕** button | Take the tile off the wall |
 | Pause All (top bar) | Play / pause all scenes simultaneously |
@@ -195,7 +195,7 @@ Once a range is set:
 - The tile restarts from **A** every time it reaches **B**, forever, independent of every other tile
 - Only marking **A** loops from there to the end of the scene, so you can set a start and refine the end later
 
-Loops are saved per scene in your browser and come back when you reopen the player, so a wall you set up once can be reopened as-is. A looping scene always reopens at **A** rather than at a saved resume position. **Settings → Saved A/B Loops** shows how many scenes have one and can clear them all at once.
+Loops are saved per tile in your browser and come back when you reopen the player, so a wall you set up once can be reopened as-is. The same scene on two tiles (see **Another tile of this scene** in the [Tile Menu](#tile-menu)) keeps a loop for each, and each loop stays with its tile when you drag the tiles round. A looping tile always reopens at **A** rather than at a saved resume position. **Settings → Saved A/B Loops** shows how many loops are saved and can clear them all at once.
 
 A loop is for staying, so setting one on a moving tile keeps its scene first, as **Keep this scene** does, with the note "Kept this scene for its loop." **Undo** there clears the loop and lets the tile move on again.
 
@@ -215,6 +215,7 @@ The **⋯** button on each tile opens its menu, for the things you do less often
 - On a tile too narrow for its row: its **O** and its loop.
 - **Keep this scene** (moving tiles only): the tile stops moving on and stays on the scene it shows, as one of your picks. **Undo** in the note at the bottom lets it move on again.
 - **Rotate** and **Flip** (see below).
+- **Another tile of this scene** (not on image clips) adds a tile after this one with the same scene, starting where this one is, so you can loop two stretches of one scene side by side. On a moving tile it keeps the scene first. It is greyed when the wall is full (16), and **Undo** in the note at the bottom takes the new tile off again.
 - **More of** lists the scene's performers, studio, groups and tags. Tap a name and this tile follows it: it plays on, and when the scene ends it goes on through that name's scenes. On an image clip, one of their scenes takes the clip's place at once. The **+** at the end of a row adds a new tile after this one that follows the name instead, and is greyed when the wall is full (16). Either is saved with the wall, and **Undo** in the note at the bottom puts it back.
 - **Remove tile** at the foot.
 

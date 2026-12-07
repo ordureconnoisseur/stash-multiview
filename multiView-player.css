@@ -645,6 +645,10 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
 .mv-cm-add.mv-off:hover { background: none; color: #999; }
 .mv-cm-add:disabled, .mv-cm-item:disabled { opacity: 0.5; cursor: default; }
 .mv-cm-btn.mv-cm-remove { flex: none; margin-top: 8px; }
+/* Another tile of this scene: a row of its own, under Rotate and Flip. */
+.mv-cm-btn.mv-cm-copy { flex: none; margin-bottom: 6px; }
+.mv-cm-btn.mv-cm-copy.mv-off { opacity: 0.4; cursor: default; }
+.mv-cm-btn.mv-cm-copy.mv-off:hover { background: #262626; color: #ccc; }
 .mv-cm-btn.mv-cm-remove:hover { color: #ef4444; }
 
 /* ── Filter card title label ───────────────────────────────────────────────── */

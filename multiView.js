@@ -209,14 +209,16 @@
         if (want && q0.length >= MAX_QUEUE) { alert('The Multiview wall is full: 16 tiles at most.'); return Promise.resolve('skipped'); }
         // Optimistic cache flip for instant button feedback.
         const q = q0.slice();
-        if (want) q.push(id); else { const i = q.indexOf(id); if (i >= 0) q.splice(i, 1); }
+        // Off takes every tile of the scene off (the wall can show one
+        // scene on two tiles, each with its own loop).
+        if (want) q.push(id); else for (let i; (i = q.indexOf(id)) >= 0;) q.splice(i, 1);
         reflectQueue(q);
         // Apply the set intent to the live config, verifying it stuck.
         return mutateConfigQueue(items => {
             const present = items.includes(id);
             if (want === present) return null;             // already satisfied
             if (want) { if (items.length >= MAX_QUEUE) return null; items.push(id); }
-            else { const k = items.indexOf(id); if (k >= 0) items.splice(k, 1); }
+            else for (let k; (k = items.indexOf(id)) >= 0;) items.splice(k, 1);
             return items;
         }, { verify: id, want });
     }
