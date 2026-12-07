@@ -276,8 +276,11 @@
 
     // Number of in-flight config writes — the poll skips while > 0 so it
     // can't seed the cache from a not-yet-committed config and revert our
-    // own just-made change.
+    // own just-made change. `configWritesBegun` counts every one ever
+    // started, so a poll whose read was already out when one began drops
+    // what it read: that can be the queue from before the change.
     let pendingConfigWrites = 0;
+    let configWritesBegun = 0;
 
     // Read-modify-write the live config queue (one pass: read fresh, apply
     // mutator, write — so a concurrent add elsewhere is preserved). Also
@@ -285,6 +288,7 @@
     // Returns 'written', 'skipped' (the mutator returned null) or 'failed'.
     async function mutateConfigQueue(mutator) {
         pendingConfigWrites++;
+        configWritesBegun++;
         try {
             let items;
             try { items = await fetchConfigQueue(); }
@@ -300,8 +304,10 @@
     // Seed/refresh the local cache from config. Returns true if the cache
     // changed (so the caller can re-resolve + re-render the wall).
     async function seedCacheFromConfig() {
+        const begun = configWritesBegun;
         try {
             const q = await fetchConfigQueue();
+            if (configWritesBegun !== begun || pendingConfigWrites > 0) return false;
             const next = JSON.stringify(q);
             if (next !== localStorage.getItem(STORAGE_KEY)) {
                 localStorage.setItem(STORAGE_KEY, next);
