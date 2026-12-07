@@ -163,6 +163,9 @@
     // before the current transcode src (?start=), tracked in seekBases.
     function effectivePlayhead(video, id) {
         const src = video.getAttribute('src') || '';
+        // A tile waiting for its turn (see videoCap) is where it stopped, or
+        // where it will start.
+        if (!src && video._mvParkedAt != null) return video._mvParkedAt;
         let t = video.currentTime;
         if (src.match(/[?&]start=/)) t += (seekBases.get(id) || 0);
         return t;
@@ -1353,6 +1356,15 @@
         const cell = e.target.closest?.('#mv-grid > .mv-cell');
         // A dark tile's buttons are always up.
         if (!cell || !cell.querySelector(':scope > .mv-cell-overlay')) return;
+        // A waiting tile plays at the first tap (see playInstead), and its
+        // buttons work once they are up.
+        if (cell.classList.contains('mv-waiting') && !(cell.classList.contains('mv-controls-on') && e.target.closest(SWAP_EXCLUDE))) {
+            e.preventDefault();
+            e.stopPropagation();
+            playInstead(cell);
+            showTileControls(cell);
+            return;
+        }
         if (!cell.classList.contains('mv-controls-on')) {
             e.preventDefault();
             e.stopPropagation();
@@ -1793,7 +1805,7 @@
         document.querySelectorAll('.mv-cell').forEach((cell, i) => {
             const id = cell.dataset.sceneId;
             const video = cell.querySelector('video');
-            if (id && video && !isImageKey(id)) scheduleWheelSeek(id, video, delta, i * SEEK_ALL_STAGGER_MS);
+            if (id && video && !isImageKey(id) && !cell.classList.contains('mv-waiting')) scheduleWheelSeek(id, video, delta, i * SEEK_ALL_STAGGER_MS);
         });
     }
 
@@ -2033,6 +2045,9 @@
             countPlays: saved.countPlays ?? true,
             // Auto Next: seconds of play before a moving tile goes on, 0 for off.
             autoNext: AUTO_CHOICES.includes(saved.autoNext) ? saved.autoNext : 0,
+            // Over HTTP/1.1, every tile loads at once rather than 5 (see
+            // videoCap): for a browser whose connection limit was raised.
+            noVideoLimit: saved.noVideoLimit === true,
             keybinds: mergeKeybinds(saved.keybinds || {})
         };
     }
@@ -2265,6 +2280,39 @@
             autoSeg.appendChild(b);
         });
         autoRow.append(autoText, autoSeg);
+
+        // Videos at once over HTTP/1.1 (see videoCap). Only where it
+        // applies, and while lifted, so it can be put back.
+        let capRow = null;
+        if (overHttp1() || playerSettings.noVideoLimit) {
+            capRow = document.createElement('div');
+            capRow.className = 'mv-settings-dp-row mv-settings-auto-row mv-settings-cap-row';
+            const capText = document.createElement('div');
+            capText.className = 'mv-settings-dp-text';
+            const capLabel = document.createElement('span');
+            capLabel.className = 'mv-settings-dp-label';
+            capLabel.textContent = 'Videos at Once over HTTP/1.1';
+            const capDesc = document.createElement('span');
+            capDesc.className = 'mv-settings-dp-desc';
+            capDesc.textContent = "Only lift this if you've raised your browser's connection limit.";
+            capText.append(capLabel, capDesc);
+            const capSeg = document.createElement('div');
+            capSeg.className = 'mv-menu-mode mv-settings-seg';
+            for (const [lift, words] of [[false, `${HTTP1_VIDEOS} (browser default)`], [true, 'No limit']]) {
+                const b = document.createElement('button');
+                b.className = 'mv-menu-mode-btn' + (playerSettings.noVideoLimit === lift ? ' active' : '');
+                b.textContent = words;
+                b.dataset.noVideoLimit = String(lift);
+                b.addEventListener('click', () => {
+                    playerSettings.noVideoLimit = lift;
+                    savePlayerSettings();
+                    capSeg.querySelectorAll('.mv-menu-mode-btn').forEach(x => x.classList.toggle('active', x === b));
+                    balanceStreams();
+                });
+                capSeg.appendChild(b);
+            }
+            capRow.append(capText, capSeg);
+        }
 
         // Saved A/B loops row. Loops are deliberate work with no expiry, so
         // there has to be one obvious place to wipe them all.
@@ -2506,7 +2554,7 @@
             });
         });
 
-        card.append(header, dpRow, swRow, invRow, volRow, cpRow, autoRow, loopRow, seekSection, qualSection, kbSection);
+        card.append(header, dpRow, swRow, invRow, volRow, cpRow, autoRow, ...(capRow ? [capRow] : []), loopRow, seekSection, qualSection, kbSection);
         overlay.appendChild(card);
         overlay.addEventListener('click', e => { if (e.target === overlay) closeSettingsModal(); });
         document.body.appendChild(overlay);
@@ -2592,6 +2640,7 @@
                             title
                             o_counter
                             files { path duration video_codec }
+                            paths { screenshot }
                             sceneStreams { url mime_type label }
                         }
                     }`,
@@ -2613,6 +2662,7 @@
                 title = path ? path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '') : String(id);
             }
             scenes[id] = { id, title, oCount: scene.o_counter ?? 0, duration: scene.files?.[0]?.duration ?? null, codec: scene.files?.[0]?.video_codec ?? null, streams: parseStreams(scene.sceneStreams),
+                           screenshot: scene.paths?.screenshot || null,
                            noFile: Array.isArray(scene.files) && scene.files.length === 0 };
         } catch {
             if (!scenes[id]) scenes[id] = { id, title: String(id), streams: {} };
@@ -3065,6 +3115,152 @@
         return t;
     }
 
+    // ── Five videos at once over HTTP/1.1 ──────────────────────────────────
+    // Over HTTP/1.1 a browser opens at most 6 connections to a server,
+    // shared by all its tabs, and a <video> holds one for as long as it
+    // loads. Past 6 the other tiles' streams never start, and nothing else
+    // on the page reaches Stash: Next, Add and More of wait with them. So
+    // there at most 5 videos load at once, the tiles' and the hidden ones
+    // got ready ahead (multiViewPreload, Auto Next) together, which keeps a
+    // connection for the rest. The other tiles show their screenshot and
+    // wait their turn, in the wall's order; a click (a tap) on one plays it
+    // in place of the tile that started last. Over HTTP/2 or 3 one
+    // connection carries them all, and nothing waits. Image tiles don't
+    // count: a GIF loads once, and a clip is a short file that loads whole.
+    const HTTP1_VIDEOS = 5;
+    const MORE_TILES_URL = 'https://github.com/ordureconnoisseur/stash-multiview#more-than-5-tiles';
+    const WAIT_NOTE = `Waiting: your browser plays ${HTTP1_VIDEOS} videos at once from Stash.`;
+    const WAIT_TITLE = 'Click to play this one now, in place of the tile that started last';
+    const CAP_NOTE_MS = 30000;
+    const BALANCE_MS = 1000;
+    let pageProtocol = '';   // 'h1' or 'multi', once the browser has said
+    let streamTurns = 0;     // turns given so far, so the last started is known
+    let capNoteShown = false;
+
+    // Whether the page talks to Stash over HTTP/1.1, as the browser says it
+    // fetched the page or, failing that, one of the page's own requests
+    // (Chromium says nothing for a page from its cache; a GraphQL call is
+    // never cached). Not said yet: plain http is HTTP/1.1, and https most
+    // likely a proxy that speaks HTTP/2. Stash's own https is HTTP/1.1: the
+    // first request that says so turns the limit on.
+    function overHttp1() {
+        if (!pageProtocol) {
+            const own = location.origin + '/';
+            const entries = [...(performance.getEntriesByType?.('navigation') || []), ...(performance.getEntriesByType?.('resource') || [])];
+            for (const e of entries) {
+                const p = e.name.startsWith(own) ? e.nextHopProtocol || '' : '';
+                pageProtocol = /^http\/1/i.test(p) ? 'h1' : /^(h2|h3|hq|quic)/i.test(p) ? 'multi' : '';
+                if (pageProtocol) break;
+            }
+        }
+        return pageProtocol ? pageProtocol === 'h1' : location.protocol === 'http:';
+    }
+
+    function videoCap() {
+        return playerSettings.noVideoLimit || !overHttp1() ? Infinity : HTTP1_VIDEOS;
+    }
+
+    // Videos loading from Stash now, each holding a connection: a tile's
+    // from when it is given its turn (its stream starts a moment later, see
+    // STREAM_STAGGER_MS) until it goes or waits again, a crossfade's old one
+    // until it has faded; a hidden one while it has a source.
+    function videosLoading() {
+        let n = 0;
+        for (const v of document.getElementsByTagName('video')) {
+            if (v._mvImage) continue;
+            if (v._mvTile ? v._mvTurn > 0 : !!v.getAttribute('src')) n++;
+        }
+        return n;
+    }
+
+    const waitingCells = () => [...document.querySelectorAll('#mv-grid > .mv-cell.mv-waiting')];
+    const screenshotOf = id => scenes[id]?.screenshot || `/scene/${encodeURIComponent(sceneOf(id))}/screenshot`;
+
+    // One video less: a hidden one first (it is only ahead of time), else
+    // the tile that started last waits. False when there is none.
+    function freeOneTurn() {
+        const [auto] = autoWarm.keys();
+        if (auto !== undefined) { dropAutoWarm(auto); return true; }
+        if (warm) { dropWarm(); return true; }
+        let last = null, lastTurn = 0;
+        for (const cell of document.querySelectorAll('#mv-grid > .mv-cell')) {
+            const turn = cell.querySelector(':scope > video')?._mvTurn || 0;
+            if (turn > lastTurn && cell._mvWait) { last = cell; lastTurn = turn; }
+        }
+        if (!last) return false;
+        last._mvWait();
+        return true;
+    }
+
+    // Waiting tiles get their turn while there is room, first in the wall's
+    // order and ahead of hidden videos; the last started give theirs back
+    // while there are too many (the limit back on, or the page found to be
+    // on HTTP/1.1 after all).
+    let balanceQueued = false;
+    function balanceStreams() {
+        balanceQueued = false;
+        const cap = videoCap();
+        let open = videosLoading();
+        const waiting = waitingCells();
+        while (waiting.length > cap - open && (autoWarm.size || warm)) { freeOneTurn(); open--; }
+        let delay = 0;
+        for (const cell of waiting) {
+            if (open >= cap) break;
+            cell._mvGo(delay);
+            delay += STREAM_STAGGER_MS;
+            open++;
+        }
+        while (open > cap && freeOneTurn()) open--;
+        if (!waitingCells().length) closeCapNote();
+    }
+    const queueBalance = () => {
+        if (balanceQueued) return;
+        balanceQueued = true;
+        setTimeout(balanceStreams, 0);
+    };
+
+    // A waiting tile asked for: it plays now, and the tile that started
+    // last waits in its place.
+    function playInstead(cell) {
+        if (!cell.classList.contains('mv-waiting')) return;
+        if (videosLoading() >= videoCap() && !freeOneTurn()) return;
+        cell._mvGo();
+    }
+
+    // Said once a page, when a tile first has to wait.
+    function showCapNote() {
+        if (capNoteShown) return;
+        capNoteShown = true;
+        const note = document.createElement('div');
+        note.id = 'mv-cap-note';
+        note.setAttribute('role', 'status');
+        const msg = document.createElement('span');
+        msg.textContent = `Your browser plays ${HTTP1_VIDEOS} videos at once from Stash over HTTP/1.1. To play up to ${MAX_TILES}, open Stash through a proxy that speaks HTTP/2. `;
+        const more = document.createElement('a');
+        more.href = MORE_TILES_URL;
+        more.target = '_blank';
+        more.rel = 'noopener';
+        more.textContent = 'Learn more';
+        msg.append(more);
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'mv-undo-close';
+        close.title = 'Close';
+        close.setAttribute('aria-label', 'Close');
+        close.textContent = '\u00d7';
+        close.addEventListener('click', closeCapNote);
+        // The pointer on it holds it, as on Undo's.
+        let timer = setTimeout(closeCapNote, CAP_NOTE_MS);
+        note.addEventListener('mouseenter', () => clearTimeout(timer));
+        note.addEventListener('mouseleave', () => { clearTimeout(timer); timer = setTimeout(closeCapNote, CAP_NOTE_MS / 3); });
+        note.append(msg, close);
+        document.body.appendChild(note);
+    }
+
+    function closeCapNote() {
+        document.getElementById('mv-cap-note')?.remove();
+    }
+
     // ── A scene got ready ahead ────────────────────────────────────────────
     // For a remote that knows what comes next (the multiview-wall service's
     // binge, one scene at a time): window.multiViewPreload(id, t) opens that
@@ -3105,6 +3301,8 @@
         v._mvWarm = false;
         try { v.pause(); v.removeAttribute('src'); v.load(); } catch {}
         v.remove();
+        // Its connection is free for a waiting tile.
+        queueBalance();
     }
 
     // A hidden video opening `src` at `start`: { video, home }, home being
@@ -3207,6 +3405,9 @@
         dropWarm();
         // The scene a tile picked ahead for Auto Next is the same video.
         if (autoWarm.has(id)) dropAutoWarm(id);
+        // No room for it over HTTP/1.1 (see videoCap): its tile starts
+        // from nothing when it comes.
+        if (videosLoading() >= videoCap()) return false;
         const { video: v, home } = openWarmVideo(src, start, () => { if (warm?.video === v) dropWarm(); });
         warm = { id, t: asked, key: warmKey(src, start), video: v, timer: warmLife(v), home };
         return true;
@@ -3497,6 +3698,9 @@
 
     function warmUp(id) {
         if (autoWarm.has(id) || autoWarm.size >= AUTO_WARM_MAX) return;
+        // Over HTTP/1.1 only with room to spare, and never ahead of a
+        // waiting tile (see videoCap).
+        if (videosLoading() >= videoCap() || waitingCells().length) return;
         const src = pickStream(id);
         const start = startTimeFor(id, true);
         const w = openWarmVideo(src, start, () => dropAutoWarm(id));
@@ -5103,6 +5307,7 @@
         let media;
         if (asVideo) {
             media = document.createElement('video');
+            media._mvImage = true;   // a short file that loads whole (see videosLoading)
             media.muted = true;
             media.loop = true;
             media.autoplay = true;
@@ -5244,6 +5449,13 @@
         const soleOld = crossfadeMs() > 0 && grid.children.length === 1 ? grid.children[0] : null;
         const created = [];   // this pass's new videos
         let addedCells = 0;
+        // Turns to load (see videoCap): those free, and those of the tiles
+        // going now, so a tile taking another's place (Next, Auto Next)
+        // takes its turn too, not the last place in the line.
+        let freeTurns = videoCap() - videosLoading();
+        for (const cell of grid.children) {
+            if (!queueSet.has(cell.dataset.sceneId) && cell.querySelector(':scope > video')?._mvTurn > 0) freeTurns++;
+        }
 
         // Insert at correct queue position instead of appending to end, and
         // register the new cell so a duplicate of this id later in the same
@@ -5309,6 +5521,11 @@
             // (multiViewPreload) is taken over: the tile starts at once.
             const warmVideo = takeWarm(id, baseSrc, resumeTime) || takeAutoWarm(id, baseSrc, resumeTime);
             const video = warmVideo || document.createElement('video');
+            video._mvTile = true;
+            // A tile waiting for its turn (see videoCap) has no stream, and
+            // plays nothing until it has one: Play All, a shortcut or its
+            // button would only count a play and run its clock.
+            video.play = () => video._mvTurn > 0 ? HTMLMediaElement.prototype.play.call(video) : Promise.resolve();
             const isTranscodeSrc = isTranscodeUrl(baseSrc);
             // A transcode resumed via ?start= only contains [resumeTime, end], so
             // native loop would replay just that tail forever. Start it unlooped
@@ -5505,6 +5722,57 @@
             video._mvCleanup = () => {
                 video._mvRetire();
                 try { video.pause(); video.removeAttribute('src'); video.load(); } catch {}
+            };
+
+            // Its turn to load (see videoCap), after `delay` ms: its stream
+            // starts, or goes on from where it stopped if it gave its turn up.
+            let parkedAt = null;
+            cell._mvGo = (delay = 0) => {
+                const turn = video._mvTurn = ++streamTurns;
+                cell.classList.remove('mv-waiting');
+                cell.removeAttribute('title');
+                const go = () => {
+                    if (cellTornDown || video._mvTurn !== turn) return;
+                    if (parkedAt == null) { applyInitialSrc(); return; }
+                    const t = parkedAt;
+                    parkedAt = video._mvParkedAt = null;
+                    gaveUp = false;
+                    recoveryCount = 0;
+                    const src = pickStream(id);
+                    showSpinner(cell);
+                    if (t > 0 && isTranscodeUrl(src)) {
+                        seekBases.set(id, t);
+                        video.src = withStart(src, t);
+                    } else {
+                        seekBases.delete(id);
+                        video.src = src;
+                        if (t > 0) video.addEventListener('loadedmetadata', () => { try { video.currentTime = t; } catch {} }, { once: true });
+                    }
+                    applyLoopState(id, video);
+                    video.play().catch(() => {});
+                };
+                if (delay > 0) setTimeout(go, delay); else go();
+            };
+            // No turn yet, or it gave its turn up: no stream, its
+            // screenshot, and why it waits. Where it is in the scene stays
+            // what it was (see effectivePlayhead), for its saved place.
+            cell._mvWait = () => {
+                if (video.getAttribute('src')) parkedAt = video._mvParkedAt = effectivePlayhead(video, id);
+                else if (parkedAt == null) video._mvParkedAt = resumeTime;
+                video._mvTurn = 0;
+                clearStallWatchdog();
+                clearTimeout(sustainedPlayTimer);
+                try { video.pause(); video.removeAttribute('src'); video.load(); } catch {}
+                if (!video.poster) video.poster = screenshotOf(id);
+                cell.classList.add('mv-waiting');
+                cell.title = WAIT_TITLE;
+                if (!cell.querySelector(':scope > .mv-wait-note')) {
+                    const note = document.createElement('div');
+                    note.className = 'mv-wait-note';
+                    note.textContent = WAIT_NOTE;
+                    cell.appendChild(note);
+                }
+                showCapNote();
             };
 
             video.addEventListener('loadedmetadata', () => {
@@ -5887,7 +6155,7 @@
                 const forward = playerSettings.invertWheelSeek ? !scrollUp : scrollUp;
                 const delta = (forward ? 1 : -1) * seekStepFor(e);
                 if (isAllCellsSeek(e)) seekAllCells(delta);
-                else scheduleWheelSeek(id, video, delta);
+                else if (!cell.classList.contains('mv-waiting')) scheduleWheelSeek(id, video, delta);
             }, { passive: false });
 
             cell.append(video, loadingDiv, overlay, popup, seekbar);
@@ -5895,20 +6163,31 @@
             cell.addEventListener('mouseleave', () => {
                 if (openPopupId === id) closeAllPopups();
             });
+            // A click on a waiting tile plays it (see playInstead); the end
+            // of a drag (a swap, see SWAP_DRAG_PX) is no click.
+            let pressedAt = null;
+            cell.addEventListener('pointerdown', e => { pressedAt = { x: e.clientX, y: e.clientY }; });
+            cell.addEventListener('click', e => {
+                const dragged = pressedAt && Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > SWAP_DRAG_PX;
+                pressedAt = null;
+                if (!dragged && cell.classList.contains('mv-waiting') && !e.target.closest(SWAP_EXCLUDE)) playInstead(cell);
+            });
 
             if (unmutedIds.has(id)) cell.classList.add('audio-active');
 
             insertCell(cell, id, idx);
             created.push(video);
 
-            // Start the stream, staggered. The cell is in the DOM and fully
-            // wired by now; if it's torn down during its delay (queue changed),
-            // _mvCleanup sets cellTornDown and we skip starting a dead stream.
-            const startDelay = staggerSlot * STREAM_STAGGER_MS;
-            if (startDelay > 0) {
-                setTimeout(() => { if (!cellTornDown) applyInitialSrc(); }, startDelay);
+            // Start the stream, staggered, if it has a turn (see videoCap; a
+            // ready video has one already), else wait for one. The cell is in
+            // the DOM and fully wired by now; if it's torn down during its
+            // delay (queue changed), _mvCleanup sets cellTornDown and we skip
+            // starting a dead stream.
+            if (warmVideo || freeTurns > 0) {
+                if (!warmVideo) freeTurns--;
+                cell._mvGo(staggerSlot * STREAM_STAGGER_MS);
             } else {
-                applyInitialSrc();
+                cell._mvWait();
             }
         });
 
@@ -5947,6 +6226,8 @@
         // Re-run layout now that removed cells are actually gone, so the
         // remaining ones expand to fill the gaps instead of leaving them.
         detectAndApplyOrientation();
+        // A tile gone leaves its turn to the next one waiting.
+        queueBalance();
     }
 
     function applyQualityToAllCells() {
@@ -6599,6 +6880,7 @@
         new MutationObserver(syncScrim).observe(document.body, { childList: true });
         PHONE_MQ.addEventListener?.('change', closeSheets);
         setInterval(autoTick, AUTO_TICK_MS);
+        setInterval(balanceStreams, BALANCE_MS);
         document.addEventListener('fullscreenchange', applyFullscreenIcon);
         applyFullscreenIcon();
         document.addEventListener('keydown', e => {

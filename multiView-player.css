@@ -248,6 +248,38 @@ body.mv-idle .mv-undo-btn,
 body.mv-idle .mv-undo-close,
 body.mv-idle .mv-auto-menu-item { cursor: pointer !important; }
 
+/* Said once a page when a tile first waits for its turn (videoCap in the
+   player): why, and where to read how to lift it. Under the top bar, so
+   Undo's note never covers it. */
+#mv-cap-note {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 54px;
+    width: fit-content;
+    max-width: min(560px, calc(100vw - 24px));
+    margin: 0 auto;
+    z-index: 300;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 8px 8px 14px;
+    background: var(--mv-chrome-bg);
+    border: 1px solid var(--mv-border);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+    color: #ddd;
+    font-size: 13px;
+    line-height: 1.45;
+    cursor: default;
+}
+#mv-cap-note a { color: var(--mv-accent); text-decoration: none; white-space: nowrap; }
+#mv-cap-note a:hover { text-decoration: underline; }
+body.mv-idle #mv-cap-note,
+body.mv-idle #mv-cap-note * { cursor: auto !important; }
+body.mv-idle #mv-cap-note a,
+body.mv-idle #mv-cap-note .mv-undo-close { cursor: pointer !important; }
+
 .mv-auto-menu-hint {
     max-width: 170px;
     padding: 6px 8px 4px;
@@ -1238,6 +1270,41 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
 }
 
 @keyframes mv-spin { to { transform: rotate(360deg); } }
+
+/* ── A tile waiting for its turn ───────────────────────────────────────────── */
+/* Over HTTP/1.1 at most 5 videos load at once (videoCap in the player): the
+   other tiles show their screenshot (the video's poster), say why, and play
+   when clicked. What needs a stream is put away until then. */
+
+.mv-wait-note { display: none; }
+
+.mv-cell.mv-waiting { cursor: pointer; }
+
+.mv-cell.mv-waiting .mv-wait-note {
+    display: block;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 10;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.65);
+    color: #ddd;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: center;
+    pointer-events: none;
+}
+
+.mv-cell.mv-waiting .mv-loading,
+.mv-cell.mv-waiting .mv-cell-center-controls,
+.mv-cell.mv-waiting .mv-seekbar,
+.mv-cell.mv-waiting .mv-cell-loop-btn,
+.mv-cell.mv-waiting .mv-loop-badge,
+.mv-cell.mv-waiting .mv-cell-audio-btn { display: none !important; }
 
 /* ── Settings modal ────────────────────────────────────────────────────────── */
 
