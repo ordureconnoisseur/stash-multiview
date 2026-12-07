@@ -139,11 +139,19 @@ The wall is shared across tabs — changes on one tab are immediately reflected 
 
 The tile with active audio is highlighted with an orange outline.
 
+### On a Phone
+
+On a touch screen each tile shows its label, and a tap brings up the rest of its controls; tap again to use one. They fade after 3 seconds, or tap the picture to put them away. A tile narrower than 200 pixels keeps only **⋯** and the volume button in its row; its **O**, loop and **Remove** are at the top of its menu.
+
+On a phone the top bar keeps the dice, **Auto** and **⋯**. **⋯** holds the rest: Pause all, Mute all, Next all, O all, Focus, Full screen (where the browser allows it), Settings and **Clear the wall**, which takes every tile off with **Undo** for a few seconds. Menus open from the bottom of the screen.
+
+To rearrange tiles, press and hold one until it lifts, then drag it onto another.
+
 ### Focus Mode
 
 Click the **focus button** in the top bar (or press **F**) to toggle Focus Mode. Focus mode is designed for lean-back watching — all chrome disappears and every pixel goes to video.
 
-- The top bar fades out; hover over it to reveal controls
+- The top bar fades out; hover over it to reveal controls (on a touch screen, tap a tile)
 - Seek bars are hidden
 - Videos tile edge-to-edge using a **justified layout**: each tile is sized proportionally to its native aspect ratio (16:9 or 9:16) so no space is wasted and cropping is minimised
 
@@ -197,7 +205,7 @@ Moving tiles don't take a loop: their scene changes as they go on, so a saved ra
 
 ### Rearranging Tiles
 
-Drag a tile onto another one and the two swap places. The tile you drag dims and the one it will swap with gets an outline; let go to swap, or press Esc to cancel. Both keep playing where they were. **Undo** in the note at the bottom swaps them back.
+Drag a tile onto another one and the two swap places (on a touch screen, press and hold a tile until it lifts first). The tile you drag dims and the one it will swap with gets an outline; let go to swap, or press Esc to cancel. Both keep playing where they were. **Undo** in the note at the bottom swaps them back.
 
 The new order is saved, so it is the order you get the next time you open the player, and the order other devices see. In Focus Mode the tiles are laid out again in the new order.
 
@@ -205,6 +213,7 @@ The new order is saved, so it is the order you get the next time you open the pl
 
 The **⋯** button on each tile opens its menu, for the things you do less often.
 
+- On a tile too narrow for its row: its **O**, its loop and **Remove**.
 - **Rotate** and **Flip** (see below).
 - **More of** lists the scene's performers and tags. Pick one and a new moving tile goes up next to this one, labelled with that name and playing their scenes one after another. When the wall is full (16), the new tile takes this one's place. It is saved with the wall like any moving tile.
 

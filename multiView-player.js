@@ -1138,35 +1138,54 @@
 
     // ── Swap by dragging ────────────────────────────────────────────────
     // Drag a tile onto another and the two change places, on the wall and
-    // in the stored queue. A press only becomes a drag once the pointer has
-    // moved a few pixels, so a click on a tile is still a click. Controls,
-    // links, the seekbar and the volume popup keep their own presses.
+    // in the stored queue. Pointer events, so a mouse and a finger share it.
+    // With a mouse a press becomes a drag once the pointer has moved a few
+    // pixels, so a click on a tile is still a click. A finger lifts the tile
+    // with a long press and then carries it, so a tap or a swipe is never a
+    // drag. Controls, links, the seekbar and the volume popup keep their own
+    // presses.
     const SWAP_DRAG_PX = 8;
+    const LONG_PRESS_MS = 450;
+    const LONG_PRESS_SLOP_PX = 10;
     const SWAP_EXCLUDE = 'button, a, input, .mv-seekbar, .mv-vol-popup, .mv-loop-handle';
-    let swapDrag = null;   // { source, x, y, active, target }
+    let swapDrag = null;   // { source, x, y, active, target, pointerId, touch, timer }
+    let swappedByPointer = false;
 
     function startSwapDrag(e) {
-        if (swapDrag) endSwapDrag(false);   // its mouseup never came
-        if (e.button !== 0 || e.target.closest(SWAP_EXCLUDE)) return;
+        if (swapDrag) endSwapDrag(false);   // its release never came
+        swappedByPointer = false;
+        if (!e.isPrimary || e.button !== 0 || e.target.closest(SWAP_EXCLUDE)) return;
         const source = e.target.closest('#mv-grid > .mv-cell');
         if (!source || queue.length < 2) return;
-        swapDrag = { source, x: e.clientX, y: e.clientY, active: false, target: null };
+        const d = { source, x: e.clientX, y: e.clientY, active: false, target: null, pointerId: e.pointerId, touch: e.pointerType !== 'mouse', timer: 0 };
+        swapDrag = d;
+        if (d.touch) d.timer = setTimeout(() => { if (swapDrag === d) liftSwapSource(d); }, LONG_PRESS_MS);
+    }
+
+    function liftSwapSource(d) {
+        if (!d.source.isConnected) { swapDrag = null; return; }
+        d.active = true;
+        setSeekZoneCell(null);
+        hideTileControls();
+        d.source.classList.add('mv-swap-source');
+        document.body.classList.add('mv-swapping');
+        window.getSelection()?.removeAllRanges();
+        if (d.touch) navigator.vibrate?.(15);
     }
 
     function moveSwapDrag(e) {
         const d = swapDrag;
-        if (!d) return;
-        // The button is up, so the mouseup went somewhere else (a native
-        // drag, a release outside the page): the drag is over.
-        if ((e.buttons & 1) === 0) { endSwapDrag(false); return; }
+        if (!d || e.pointerId !== d.pointerId) return;
+        // No button down: the release went somewhere else (a native drag,
+        // a release outside the page), so the drag is over.
+        if (!d.touch && (e.buttons & 1) === 0) { endSwapDrag(false); return; }
         if (!d.active) {
-            if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < SWAP_DRAG_PX) return;
-            if (!d.source.isConnected) { swapDrag = null; return; }
-            d.active = true;
-            setSeekZoneCell(null);
-            d.source.classList.add('mv-swap-source');
-            document.body.classList.add('mv-swapping');
-            window.getSelection()?.removeAllRanges();
+            const far = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+            // A finger that moves before the long press is a swipe.
+            if (d.touch) { if (far > LONG_PRESS_SLOP_PX) { clearTimeout(d.timer); swapDrag = null; } return; }
+            if (far < SWAP_DRAG_PX) return;
+            liftSwapSource(d);
+            if (!swapDrag) return;
         }
         const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('#mv-grid > .mv-cell');
         const target = over && over !== d.source ? over : null;
@@ -1181,13 +1200,193 @@
     function endSwapDrag(drop) {
         const d = swapDrag;
         swapDrag = null;
-        if (!d?.active) return false;
+        if (!d) return false;
+        clearTimeout(d.timer);
+        if (!d.active) return false;
+        // Letting go of a lifted tile is no tap.
+        if (d.touch) tapSwallowUntil = Date.now() + 400;
         d.source.classList.remove('mv-swap-source');
         d.target?.classList.remove('mv-swap-target');
         document.body.classList.remove('mv-swapping');
         if (!drop || !d.target?.isConnected || !d.source.isConnected) return false;
         swapTiles(d.source, d.target);
         return true;
+    }
+
+    // ── Touch ───────────────────────────────────────────────────────────
+    // A touch screen has no hover, so a tile's label stays up and the rest
+    // of its controls come on a tap and fade after a few seconds. Until they
+    // are up nothing on the tile takes a tap: the first tap only shows them,
+    // so it never presses a button nobody could see. The last pointer used
+    // decides, so a mouse on a touch laptop gets the hover controls back.
+    const TOUCH_CONTROLS_MS = 3000;
+    let controlsCell = null, controlsTimer = 0, tapSwallowUntil = 0;
+    const isTouchUi = () => document.body.classList.contains('mv-touch');
+
+    function setTouchUi(on) {
+        if (on === isTouchUi()) return;
+        document.body.classList.toggle('mv-touch', on);
+        if (on) { clearTimeout(idleHideTimer); document.body.classList.remove('mv-idle'); }
+        else hideTileControls();
+    }
+
+    function showTileControls(cell) {
+        if (controlsCell !== cell) hideTileControls();
+        controlsCell = cell;
+        cell.classList.add('mv-controls-on');
+        armTileControls();
+    }
+
+    // They stay while the tile's volume or its menu is open.
+    function armTileControls() {
+        clearTimeout(controlsTimer);
+        controlsTimer = setTimeout(() => {
+            const cell = controlsCell;
+            if (!cell) return;
+            const menuOn = document.getElementById('mv-cell-menu')?.dataset.sceneId === cell.dataset.sceneId;
+            if (cell.isConnected && (menuOn || cell.classList.contains('mv-popup-open'))) { armTileControls(); return; }
+            hideTileControls();
+        }, TOUCH_CONTROLS_MS);
+    }
+
+    function hideTileControls() {
+        clearTimeout(controlsTimer);
+        controlsCell?.classList.remove('mv-controls-on');
+        controlsCell = null;
+    }
+
+    function onTouchTap(e) {
+        if (!isTouchUi()) return;
+        if (Date.now() < tapSwallowUntil) { e.preventDefault(); e.stopPropagation(); return; }
+        const cell = e.target.closest?.('#mv-grid > .mv-cell');
+        // A dark tile's buttons are always up.
+        if (!cell || !cell.querySelector(':scope > .mv-cell-overlay')) return;
+        if (!cell.classList.contains('mv-controls-on')) {
+            e.preventDefault();
+            e.stopPropagation();
+            showTileControls(cell);
+            return;
+        }
+        if (e.target.closest(SWAP_EXCLUDE)) { armTileControls(); return; }
+        // A tap on the picture puts them away again.
+        e.stopPropagation();
+        hideTileControls();
+    }
+
+    // Under 200 px a tile's row keeps only ⋯ and volume; O, loop and ✕ go
+    // to the top of its menu, so nothing in the row is ever cut off.
+    const COMPACT_PX = 200;
+    const compactObserver = new ResizeObserver(entries => {
+        for (const en of entries) en.target.classList.toggle('mv-cell--compact', en.contentRect.width < COMPACT_PX);
+    });
+
+    // ── Sheets ──────────────────────────────────────────────────────────
+    // On a phone a menu rises from the bottom edge, full width, with rows a
+    // finger can hit, over a scrim that closes it on a tap.
+    const PHONE_MQ = window.matchMedia('(max-width: 520px)');
+    const asSheet = () => PHONE_MQ.matches;
+
+    function syncScrim() {
+        const open = document.querySelector('body > .mv-sheet');
+        let scrim = document.getElementById('mv-scrim');
+        if (open && !scrim) {
+            scrim = document.createElement('div');
+            scrim.id = 'mv-scrim';
+            scrim.addEventListener('click', closeSheets);
+            document.body.appendChild(scrim);
+        } else if (!open && scrim) {
+            scrim.remove();
+        }
+    }
+
+    function closeSheets() {
+        closeCellMenu();
+        closeAutoMenu();
+        closeMenuPanel();
+        closeOverflow();
+    }
+
+    // The phone's short top bar keeps Roulette, Auto and ⋯; ⋯ holds the
+    // rest of the bar, and Clear the wall.
+    const sayButton = t => t.replace(/ (All|Screen)\b/g, m => m.toLowerCase());
+    function openOverflow() {
+        if (closeOverflow()) return;
+        const btn = document.getElementById('mv-overflow-btn');
+        const sheet = document.createElement('div');
+        sheet.id = 'mv-overflow-sheet';
+        sheet.className = 'mv-sheet';
+        sheet.setAttribute('role', 'menu');
+        sheet.setAttribute('aria-label', 'More');
+        const row = (icon, text, act, why) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'mv-sheet-row';
+            b.setAttribute('role', 'menuitem');
+            b.innerHTML = icon;
+            const words = document.createElement('span');
+            words.className = 'mv-sheet-words';
+            words.textContent = text;
+            b.appendChild(words);
+            if (why) {
+                // Greyed, and it says why where a tooltip would.
+                b.classList.add('mv-off');
+                b.setAttribute('aria-disabled', 'true');
+                const w = document.createElement('span');
+                w.className = 'mv-sheet-why';
+                w.textContent = why;
+                words.appendChild(w);
+            } else {
+                b.addEventListener('click', () => { closeOverflow(); act(); });
+            }
+            sheet.appendChild(b);
+            return b;
+        };
+        const bar = id => document.getElementById(id);
+        const svgOf = id => bar(id)?.querySelector('svg')?.outerHTML || '';
+        const fromBar = (id, text, why) => row(svgOf(id), text, () => bar(id).click(), why);
+        fromBar('mv-playpause-all-btn', sayButton(bar('mv-playpause-all-btn').title));
+        fromBar('mv-mute-all-btn', sayButton(bar('mv-mute-all-btn').title));
+        const next = bar('mv-shuffle-btn');
+        fromBar('mv-shuffle-btn', 'Next all', isOff(next) ? NEXT_ALL_NONE.replace(/^Next all: /, '') : '');
+        fromBar('mv-o-all-btn', 'O all');
+        const focus = fromBar('mv-focus-btn', 'Focus');
+        focus.classList.toggle('is-on', !!playerSettings.focusMode);
+        if (document.fullscreenEnabled) fromBar('mv-fullscreen-btn', sayButton(bar('mv-fullscreen-btn').title));
+        fromBar('mv-settings-btn', 'Settings');
+        if (getQueue().length) row(ICON_REMOVE, 'Clear the wall', clearWall).classList.add('mv-sheet-row--clear');
+        document.body.appendChild(sheet);
+        btn?.setAttribute('aria-expanded', 'true');
+        window.addEventListener('resize', closeOverflow);
+    }
+
+    function closeOverflow() {
+        const sheet = document.getElementById('mv-overflow-sheet');
+        if (!sheet) return false;
+        sheet.remove();
+        document.getElementById('mv-overflow-btn')?.setAttribute('aria-expanded', 'false');
+        window.removeEventListener('resize', closeOverflow);
+        return true;
+    }
+
+    // Clear the wall: every tile goes, with Undo while the wall stays empty.
+    async function clearWall() {
+        let cleared = null;
+        const res = await mutateConfigQueue(items => {
+            if (!items.length) return null;
+            cleared = items;
+            return [];
+        });
+        if (res === 'failed') { alert('Stash did not answer, so the wall was not cleared.'); return; }
+        if (res !== 'written' || !cleared) return;
+        resyncFromCache();
+        const n = cleared.length;
+        showUndo(`Cleared the wall: ${n} tile${n === 1 ? '' : 's'}.`, async () => {
+            const back = await mutateConfigQueue(items => items.length ? null : cleared);
+            if (back === 'failed') return UNDO_FAILED;
+            if (back !== 'written') return UNDO_CHANGED;
+            resyncFromCache();
+            return 'The wall is back as it was.';
+        });
     }
 
     // A tile's slot in a stored queue, as removeScene finds it.
@@ -1327,8 +1526,11 @@
         if (unmutedIds.has(id)) { unmutedIds.delete(id); unmutedIds.add(newId); }
         const qIdx = queue.indexOf(id);
         if (qIdx !== -1) queue[qIdx] = newId;
+        const controlsUp = controlsCell?.dataset.sceneId === id;
         await loadSceneMeta([newId]);
         render();
+        const moved = controlsUp && cellFor(newId);
+        if (moved) showTileControls(moved);
     }
 
     function seekToStart(id, video) {
@@ -2948,13 +3150,16 @@
         hint.className = 'mv-auto-menu-hint';
         hint.textContent = 'Moving tiles go on to their next scene after this much play.';
         menu.appendChild(hint);
+        if (asSheet()) menu.classList.add('mv-sheet');
         document.body.appendChild(menu);
         syncAutoUi();
         // Under the button, kept on screen.
-        const r = btn.getBoundingClientRect();
-        menu.style.top = Math.round(r.bottom + 6) + 'px';
-        const left = r.left + r.width / 2 - menu.offsetWidth / 2;
-        menu.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, left))) + 'px';
+        if (!asSheet()) {
+            const r = btn.getBoundingClientRect();
+            menu.style.top = Math.round(r.bottom + 6) + 'px';
+            const left = r.left + r.width / 2 - menu.offsetWidth / 2;
+            menu.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, left))) + 'px';
+        }
         btn.setAttribute('aria-expanded', 'true');
         document.addEventListener('mousedown', onAutoMenuOutside);
     }
@@ -3501,7 +3706,7 @@
 
     // Above the button when it fits, else below; scrolls when neither does.
     function placeCellMenu(menu, btn) {
-        if (!menu.isConnected || !btn.isConnected) return;
+        if (!menu.isConnected || !btn.isConnected || menu.classList.contains('mv-sheet')) return;
         const r = btn.getBoundingClientRect();
         const vh = window.innerHeight, vw = window.innerWidth, gap = 6, edge = 8;
         menu.style.maxHeight = '';
@@ -3553,7 +3758,9 @@
             note.classList.remove('is-error');
         };
         sayRoom();
+        if (cell.classList.contains('mv-cell--compact')) menu.appendChild(compactMenuRow(cell, id));
         menu.append(turnRow, heading, list, note);
+        if (asSheet()) menu.classList.add('mv-sheet');
         document.body.appendChild(menu);
         btn.classList.add('is-open');
         placeCellMenu(menu, btn);
@@ -3598,6 +3805,43 @@
             list.textContent = 'Stash did not answer.';
             note.remove();
         });
+    }
+
+    // What a compact tile's row leaves out: its O, its loop and Remove.
+    function compactMenuRow(cell, id) {
+        const row = document.createElement('div');
+        row.className = 'mv-cm-row mv-cm-tile';
+        const btn = (cls, html, title, act) => {
+            const b = document.createElement('button');
+            b.className = 'mv-cm-btn ' + cls;
+            b.innerHTML = html;
+            b.title = title;
+            b.addEventListener('click', act);
+            row.appendChild(b);
+            return b;
+        };
+        if (cell.querySelector('.mv-o-btn')) {
+            const o = btn('mv-cm-o', ICON_SWEAT + `<span>${scenes[id]?.oCount ?? 0}</span>`, 'Increment O counter', async () => {
+                await incrementO(id);
+                o.querySelector('span').textContent = scenes[id]?.oCount ?? 0;
+            });
+        }
+        const loopBtn = cell.querySelector('.mv-cell-loop-btn');
+        if (loopBtn) {
+            const say = () => {
+                const l = getLoop(id);
+                loop.innerHTML = ICON_LOOP + `<span>${!l ? 'Loop from here' : l.half ? 'End loop here' : 'Stop looping'}</span>`;
+                loop.title = loopBtn.title;
+                loop.classList.toggle('is-active', !!l);
+            };
+            const loop = btn('mv-cm-loop', '', '', () => { loopBtn.click(); say(); });
+            say();
+        }
+        btn('mv-cm-remove', ICON_REMOVE + '<span>Remove</span>', 'Remove from the wall', () => {
+            closeCellMenu();
+            removeScene(id);
+        });
+        return row;
     }
 
     // More of: a tile that moves on through a performer's or a tag's scenes,
@@ -4273,6 +4517,7 @@
         }
         // An animated image keeps decoding until its source goes.
         cell.querySelector(':scope > .mv-cell-img')?.removeAttribute('src');
+        compactObserver.unobserve(cell);
         cell.remove();
     }
 
@@ -4432,6 +4677,7 @@
         // skipped instead of spawning a second cell with the same id.
         const insertCell = (cell, id, idx) => {
             applyTurn(cell);
+            compactObserver.observe(cell);
             let refCell = null;
             for (let i = idx + 1; i < queue.length; i++) {
                 const nextId = queue[i];
@@ -5318,6 +5564,7 @@
 
         rouletteSection.append(heading, sliderRow, performerPick, tagPick, unplayedRow, modeRow, hint, rollBtn);
         panel.appendChild(rouletteSection);
+        if (asSheet()) panel.classList.add('mv-sheet');
         document.body.appendChild(panel);
 
         setTimeout(() => {
@@ -5460,7 +5707,7 @@
     function markPointerActive() {
         document.body.classList.remove('mv-idle');
         clearTimeout(idleHideTimer);
-        idleHideTimer = setTimeout(() => document.body.classList.add('mv-idle'), IDLE_HIDE_MS);
+        idleHideTimer = setTimeout(() => { if (!isTouchUi()) document.body.classList.add('mv-idle'); }, IDLE_HIDE_MS);
     }
 
     // �"?�"? Init �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
@@ -5490,7 +5737,17 @@
             else shuffleWall();
         });
         document.getElementById('mv-auto-btn')?.addEventListener('click', openAutoMenu);
+        document.getElementById('mv-overflow-btn')?.addEventListener('click', openOverflow);
         syncAutoUi();
+        // Touch or mouse: the last pointer decides; a phone starts on touch.
+        if (window.matchMedia('(hover: none)').matches) setTouchUi(true);
+        document.addEventListener('pointerdown', e => setTouchUi(e.pointerType !== 'mouse'), true);
+        document.addEventListener('pointermove', e => {
+            if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) setTouchUi(false);
+        }, true);
+        document.addEventListener('click', onTouchTap, true);
+        new MutationObserver(syncScrim).observe(document.body, { childList: true });
+        PHONE_MQ.addEventListener?.('change', closeSheets);
         setInterval(autoTick, AUTO_TICK_MS);
         document.addEventListener('fullscreenchange', applyFullscreenIcon);
         applyFullscreenIcon();
@@ -5499,6 +5756,7 @@
             // and stand down while a rebind capture is grabbing the next key.
             if (keybindCaptureActive) return;
             if (swapDrag?.active && e.key === 'Escape') { endSwapDrag(false); return; }
+            if (e.key === 'Escape' && closeOverflow()) { document.getElementById('mv-overflow-btn')?.focus(); return; }
             if (e.key === 'Escape' && document.getElementById('mv-cell-menu')) { closeCellMenu(); return; }
             if (e.key === 'Escape' && closeAutoMenu()) { document.getElementById('mv-auto-btn')?.focus(); return; }
             const tag = e.target.tagName;
@@ -5523,7 +5781,9 @@
             runBinding('Mouse' + e.button, e);
         }, true);
         // If the right button is bound, swallow the context menu it would open.
+        // A long press on a tile lifts it, so no menu there either.
         document.addEventListener('contextmenu', e => {
+            if (isTouchUi() && e.target.closest('#mv-grid')) { e.preventDefault(); return; }
             if (keybindCaptureActive || e.target.closest(MOUSE_BIND_EXCLUDE)) return;
             const rightBound = KEYBIND_ACTIONS.some(a => playerSettings.keybinds[a.id] === 'Mouse2');
             if (rightBound) e.preventDefault();
@@ -5532,16 +5792,26 @@
             if (playerSettings.focusMode) applyJustifiedLayout();
         });
 
-        document.addEventListener('mousedown', startSwapDrag);
+        document.addEventListener('pointerdown', startSwapDrag);
+        document.addEventListener('pointermove', moveSwapDrag);
+        document.addEventListener('pointerup', e => {
+            if (swapDrag && e.pointerId === swapDrag.pointerId) swappedByPointer = endSwapDrag(true);
+        });
+        document.addEventListener('pointercancel', e => {
+            if (swapDrag && e.pointerId === swapDrag.pointerId) endSwapDrag(false);
+        });
+        // A lifted tile follows the finger: the page must not take the move
+        // for a scroll or a pull to refresh, which would cancel the drag.
+        document.addEventListener('touchmove', e => { if (swapDrag?.active) e.preventDefault(); }, { passive: false });
+        window.addEventListener('blur', () => endSwapDrag(false));
         document.addEventListener('mousemove', e => {
             updateSeekFill(e);
             updateLoopDrag(e);
-            moveSwapDrag(e);
             if (!swapDrag?.active) queueSeekZone(e);
         });
-        window.addEventListener('blur', () => endSwapDrag(false));
         document.addEventListener('mouseup', e => {
-            const swapped = endSwapDrag(true);
+            const swapped = swappedByPointer;
+            swappedByPointer = false;
             commitSeek();
             activeSeek = null;
             commitLoopDrag();
