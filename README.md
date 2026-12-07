@@ -95,7 +95,7 @@ In the player a clip loops on its own, muted, with no seekbar. Its **O** button 
 
 ### Launching the Player
 
-Once you have tiles on the wall, the floating launcher in the bottom-right counts your picks and your moving tiles. Click the grid icon to open the player in a new tab, or **✕** to clear the wall.
+Once you have tiles on the wall, the floating launcher in the bottom-right counts your picks and your moving tiles. Click the grid icon to open the player in a new tab, or **✕** to clear the wall; a note then offers **Undo** for a few seconds. Turn picking mode off with its toolbar button.
 
 The wall is shared across tabs — changes on one tab are immediately reflected in another.
 

@@ -487,8 +487,9 @@
     // ?"??"? Floating launcher ?"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"??"?
 
     // Picking mode is opt-in, so when it's on the launcher follows the
-    // user everywhere — single-scene page included. The X button on the
-    // launcher handles "I'm done" (clears queue, then disables picking).
+    // user everywhere, single-scene page included. Its ✕ clears the wall
+    // (with Undo) and shows only while there is something to clear: it no
+    // longer turns picking mode off, which the toolbar toggle does.
     function isLauncherAllowedHere() {
         return true;
     }
@@ -518,12 +519,7 @@
                 // navigation document). Each launch fetches fresh markup.
                 window.open(PLAYER_URL + '?t=' + Date.now(), '_blank');
             });
-            // First press clears the queue; with an already-empty queue the
-            // X dismisses the launcher by disabling picking mode.
-            document.getElementById('mv-clear-queue').addEventListener('click', () => {
-                if (getQueue().length > 0) mutateConfigQueue(() => []);
-                else togglePickingMode();
-            });
+            document.getElementById('mv-clear-queue').addEventListener('click', clearWall);
         }
 
         const sceneCount = getSceneCount();
@@ -543,7 +539,21 @@
         filterEl.textContent = filterCount;
         filterEl.style.display = filterCount ? '' : 'none';
         filterEl.title = plural(filterCount, 'moving tile') + ' on the wall';
-        clearBtn.title = total ? 'Clear the wall' : 'Disable picking mode';
+        clearBtn.style.display = total ? '' : 'none';
+    }
+
+    // Every tile off, with Undo in a note, as Play this list has. Undo puts
+    // them back only while the wall is still empty.
+    async function clearWall() {
+        let cleared = null;
+        const res = await mutateConfigQueue(items => {
+            if (!items.length) return null;
+            cleared = items;
+            return [];
+        });
+        if (res === 'failed') { alert('Stash did not answer, so the Multiview wall was not cleared.'); return; }
+        if (res !== 'written' || !cleared) return;
+        showWallToast(`Cleared the wall: ${cleared.length} tile${cleared.length === 1 ? '' : 's'}.`, { previous: cleared, written: [] });
     }
 
     // Writing text, even the same text, swaps the text node: a change the
@@ -790,17 +800,17 @@
         const url = PLAYER_URL + '?t=' + Date.now();
         if (tab) tab.location.href = url;
         const replaced = previous.length && JSON.stringify(previous) !== JSON.stringify(items) ? previous : null;
-        showPlayListToast(replaced
+        showWallToast(replaced
             ? `${note} They replaced the ${previous.length} tile${previous.length === 1 ? '' : 's'} on the wall before.`
             : note, { previous: replaced, written: items, openUrl: tab ? null : url });
     }
 
     let toastTimer = 0;
-    // `previous`: the queue Undo puts back, but only over `written`, the
-    // queue Play this list wrote: a queue changed since (in the player, or
-    // another tab) is left as it is. `openUrl`: the browser blocked the
+    // A note after Play this list or Clear the wall. `previous`: the queue
+    // Undo puts back, but only over `written`, the queue the action wrote:
+    // a queue changed since (in the player, or another tab) is left as it is. `openUrl`: the browser blocked the
     // player's tab, so the note links to it and stays until closed.
-    function showPlayListToast(text, { previous, written, openUrl }) {
+    function showWallToast(text, { previous, written, openUrl }) {
         document.getElementById('mv-toast')?.remove();
         clearTimeout(toastTimer);
         const toast = document.createElement('div');
