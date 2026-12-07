@@ -2231,7 +2231,7 @@
             // and one that goes on playing (or loops) fires no new `play`.
             if (playerSettings.countPlays) {
                 for (const tracker of playTrackers.values()) {
-                    if (tracker.sessionStart == null || tracker.addPlaySent) continue;
+                    if (!tracker.playing() || tracker.addPlaySent) continue;
                     tracker.addPlaySent = true;
                     sceneAddPlay(tracker.sceneId);
                 }
@@ -2816,11 +2816,17 @@
     // contribute to play_count / play_duration like the native player does.
 
     const playTrackers = new Map(); // video element → tracker
+    // Play time is the scene's: its clock runs while any of its tiles plays,
+    // so two tiles of one scene don't count it twice. And a scene counts one
+    // play per page load, however many tiles it has.
+    const sceneClocks = new Map(); // scene id → { running: Set of videos, since, accumulated, tiles }
+    const scenesPlayed = new Set();
     let activityFlushTimer = null;
     const ACTIVITY_FLUSH_MS = 10000;
 
     function sceneAddPlay(id) {
-        if (!playerSettings.countPlays) return;
+        if (!playerSettings.countPlays || scenesPlayed.has(sceneOf(id))) return;
+        scenesPlayed.add(sceneOf(id));
         fetch('/graphql', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2845,30 +2851,34 @@
         }).catch(() => {});
     }
 
-    function accumulatePlay(tracker) {
-        if (tracker.sessionStart != null) {
+    function accumulatePlay(clock) {
+        if (clock.since != null) {
             const now = performance.now();
-            tracker.accumulated += (now - tracker.sessionStart) / 1000;
-            tracker.sessionStart = now;
+            clock.accumulated += (now - clock.since) / 1000;
+            clock.since = now;
         }
     }
 
-    function flushTracker(tracker) {
-        accumulatePlay(tracker);
+    function flushClock(sceneId, clock) {
+        accumulatePlay(clock);
         // Time played while counting was off is never sent later.
-        if (!playerSettings.countPlays) { tracker.accumulated = 0; return; }
-        if (tracker.accumulated >= 1) {
-            sceneSaveActivity(tracker.sceneId, tracker.accumulated);
-            tracker.accumulated = 0;
+        if (!playerSettings.countPlays) { clock.accumulated = 0; return; }
+        if (clock.accumulated >= 1) {
+            sceneSaveActivity(sceneId, clock.accumulated);
+            clock.accumulated = 0;
         }
     }
 
     function flushAllTrackers() {
-        for (const tracker of playTrackers.values()) flushTracker(tracker);
+        for (const [sceneId, clock] of sceneClocks) flushClock(sceneId, clock);
     }
 
     function setupPlayTracking(id, video) {
-        const tracker = { sceneId: id, accumulated: 0, sessionStart: null, addPlaySent: false };
+        const sceneId = sceneOf(id);
+        let clock = sceneClocks.get(sceneId);
+        if (!clock) sceneClocks.set(sceneId, clock = { running: new Set(), since: null, accumulated: 0, tiles: 0 });
+        clock.tiles++;
+        const tracker = { sceneId: id, clock, addPlaySent: false, playing: () => clock.running.has(video) };
         playTrackers.set(video, tracker);
 
         // The clock runs only while it plays: from `play` (or `playing` after
@@ -2876,8 +2886,17 @@
         // stream going (`emptied`). An error needs its own stop: Firefox
         // doesn't pause on one, so a tile that froze on it would go on
         // counting.
-        const start = () => { if (tracker.sessionStart == null) tracker.sessionStart = performance.now(); };
-        const stop = () => { accumulatePlay(tracker); tracker.sessionStart = null; };
+        const start = () => {
+            if (playTrackers.get(video) !== tracker || clock.running.has(video)) return;
+            if (!clock.running.size) clock.since = performance.now();
+            clock.running.add(video);
+        };
+        const stop = () => {
+            if (!clock.running.delete(video) || clock.running.size) return;
+            accumulatePlay(clock);
+            clock.since = null;
+        };
+        tracker.stop = stop;
         video.addEventListener('play', () => {
             start();
             if (!tracker.addPlaySent && playerSettings.countPlays) {
@@ -2900,8 +2919,11 @@
     function teardownPlayTracking(video) {
         const tracker = playTrackers.get(video);
         if (!tracker) return;
-        flushTracker(tracker);
+        const { clock } = tracker, sceneId = sceneOf(tracker.sceneId);
+        tracker.stop();
+        flushClock(sceneId, clock);
         playTrackers.delete(video);
+        if (--clock.tiles <= 0 && sceneClocks.get(sceneId) === clock) sceneClocks.delete(sceneId);
         if (playTrackers.size === 0 && activityFlushTimer) {
             clearInterval(activityFlushTimer);
             activityFlushTimer = null;
