@@ -2566,11 +2566,13 @@
 
     // �"?�"? Stream selection �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
 
-    // Scenes that played their sound over a black tile on this page, and
-    // their codecs: they take the transcode from then on, whatever Direct
-    // Play or the quality says. A codec that showed a picture here is not
-    // held against the others, and H.264 never is: Stash's label lags behind
-    // a file re-encoded in place, so a failing "h264" is some other codec.
+    // Scenes this browser couldn't play as they are on this page (sound over
+    // a black tile, an error that says so, a direct stream that kept
+    // failing; see toTranscode), and the codecs of the first two: they take
+    // the transcode from then on, whatever Direct Play or the quality says. A
+    // codec that showed a picture here is not held against the others, and
+    // H.264 never is: Stash's label lags behind a file re-encoded in place,
+    // so a failing "h264" is some other codec.
     const noPictureScenes = new Set();
     const noPictureCodecs = new Set();
     const pictureCodecs = new Set();
@@ -2578,10 +2580,13 @@
         const codec = scenes[id]?.codec;
         return noPictureScenes.has(sceneOf(id)) || (!!codec && noPictureCodecs.has(codec));
     }
-    function noteNoPicture(id) {
+    // A media error that says this browser can't decode the file, or can't
+    // play it at all; anything else (the network) is worth another try.
+    const cantPlayAsIs = code => code === MediaError.MEDIA_ERR_DECODE || code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED;
+    function noteNoPicture(id, codecToo = true) {
         noPictureScenes.add(sceneOf(id));
         const codec = scenes[id]?.codec;
-        if (codec && codec !== 'h264' && !pictureCodecs.has(codec)) noPictureCodecs.add(codec);
+        if (codecToo && codec && codec !== 'h264' && !pictureCodecs.has(codec)) noPictureCodecs.add(codec);
     }
 
     function pickStream(id) {
@@ -3305,11 +3310,11 @@
         queueBalance();
     }
 
-    // A hidden video opening `src` at `start`: { video, home }, home being
-    // where it was asked for in the video's own time, the time base the
-    // player uses for it (see effectivePlayhead): a ?start= stream counts
-    // from its start.
-    function openWarmVideo(src, start, onError) {
+    // A hidden video opening scene `id`'s `src` at `start`: { video, home },
+    // home being where it was asked for in the video's own time, the time
+    // base the player uses for it (see effectivePlayhead): a ?start= stream
+    // counts from its start.
+    function openWarmVideo(id, src, start, onError) {
         const v = document.createElement('video');
         v._mvWarm = true;
         v.muted = true;
@@ -3326,7 +3331,13 @@
             v.src = src;
             if (start > 0) v.addEventListener('loadedmetadata', () => { try { v.currentTime = start; } catch {} }, { once: true });
         }
-        v.addEventListener('error', () => { if (v._mvWarm) onError(); }, { once: true });
+        v.addEventListener('error', () => {
+            if (!v._mvWarm) return;
+            // A file this browser can't play as it is: its tile starts on
+            // the transcode (see toTranscode).
+            if (cantPlayAsIs(v.error?.code) && !isTranscodeUrl(src)) noteNoPicture(id);
+            onError();
+        }, { once: true });
         // Kept creeping forward rather than paused: the browser closes a
         // paused video's stream after some seconds of not reading it, and a
         // transcode can't carry on from where it stopped, so the tile would
@@ -3408,7 +3419,7 @@
         // No room for it over HTTP/1.1 (see videoCap): its tile starts
         // from nothing when it comes.
         if (videosLoading() >= videoCap()) return false;
-        const { video: v, home } = openWarmVideo(src, start, () => { if (warm?.video === v) dropWarm(); });
+        const { video: v, home } = openWarmVideo(id, src, start, () => { if (warm?.video === v) dropWarm(); });
         warm = { id, t: asked, key: warmKey(src, start), video: v, timer: warmLife(v), home };
         return true;
     };
@@ -3703,7 +3714,7 @@
         if (videosLoading() >= videoCap() || waitingCells().length) return;
         const src = pickStream(id);
         const start = startTimeFor(id, true);
-        const w = openWarmVideo(src, start, () => dropAutoWarm(id));
+        const w = openWarmVideo(id, src, start, () => dropAutoWarm(id));
         w.key = warmKey(src, start);
         w.timer = setTimeout(() => dropAutoWarm(id), AUTO_WARM_LIFE_MS);
         autoWarm.set(id, w);
@@ -5531,6 +5542,9 @@
             // native loop would replay just that tail forever. Start it unlooped
             // and re-seat to the full scene when the first partial pass ends.
             const resumedTranscode = resumeTime > 0 && isTranscodeSrc && !isFilterBacked && !cellLoop;
+            // Where a stream that has no metadata yet will start (see
+            // toTranscode): its clock says 0 until then.
+            let startAt = resumeTime;
             // Assigning src kicks off the load/transcode. Deferred + staggered
             // (invoked from the staggered start below) so a full grid doesn't
             // fire every transcode request at the same instant.
@@ -5552,6 +5566,7 @@
                     video.src = withStart(baseSrc, resumeTime);
                 } else {
                     video.src = baseSrc;
+                    startAt = resumeTime;
                     if (resumeTime > 0) {
                         video.addEventListener('loadedmetadata', () => {
                             try { video.currentTime = resumeTime; } catch {}
@@ -5606,6 +5621,9 @@
                     return;
                 }
                 if (recoveryCount >= MAX_RECOVERIES) {
+                    // A direct stream that keeps failing moves to the
+                    // transcode, with a fresh budget.
+                    if (toTranscode(false)) return;
                     // Out of budget. Stop hammering the transcoder and don't
                     // re-enter on subsequent events. Filter cells advance to a
                     // different scene (a fresh cell with a fresh budget); fixed
@@ -5625,6 +5643,7 @@
                     video.src = withStart(stripStart(currentSrc), t);
                 } else {
                     video.load();
+                    startAt = t;
                     video.addEventListener('loadedmetadata', () => {
                         try { video.currentTime = t; } catch {}
                     }, { once: true });
@@ -5650,7 +5669,6 @@
                     recoveryCount = Math.max(0, recoveryCount - 1);
                 }, SUSTAINED_PLAY_MS);
             });
-            video.addEventListener('error', recoverVideo);
 
             // ── Sound over a black tile ──────────────────────────────────
             // A browser that can't decode the picture (HEVC in Chromium on
@@ -5660,6 +5678,38 @@
             // from where it is. Only while it plays in view in a visible page:
             // a paused tile or a background tab shows no frames either.
             let pictureSettled = isTranscodeSrc;
+            // From a direct stream that can't go on to Stash's transcode, from
+            // where it is: no picture, a file this browser can't play, or one
+            // that kept failing (see recoverVideo). The scene takes the
+            // transcode from then on, and with `codecToo` its codec (see
+            // noteNoPicture). False on the transcode already, or with none
+            // on offer.
+            const toTranscode = (codecToo) => {
+                const src = video.getAttribute('src') || '';
+                if (cellTornDown || !src || isTranscodeUrl(src)) return false;
+                noteNoPicture(id, codecToo);
+                pictureSettled = true;
+                const next = pickStream(id);
+                if (!isTranscodeUrl(next)) return false;
+                const t = video.readyState >= 1 ? effectivePlayhead(video, id) : startAt;
+                clearStallWatchdog();
+                gaveUp = false;
+                recoveryCount = 0;
+                showSpinner(cell);
+                seekBases.set(id, t > 0 ? t : 0);
+                video.src = t > 0 ? withStart(next, t) : next;
+                applyLoopState(id, video);
+                video.play().catch(() => {});
+                return true;
+            };
+            // A file this browser can't play as it is goes to the transcode
+            // at once; any other error is tried again (see recoverVideo). A
+            // tile waiting its turn (see videoCap) has no stream to try.
+            video.addEventListener('error', () => {
+                if (!video.getAttribute('src')) return;
+                if (cantPlayAsIs(video.error?.code) && toTranscode(true)) return;
+                recoverVideo();
+            });
             let framesSeen = 0, blindFor = 0, lastClock = null, frameAsked = false;
             const askForFrame = () => {
                 if (frameAsked || !video.requestVideoFrameCallback) return;
@@ -5694,16 +5744,8 @@
                 }
                 if (step > 0 && step < 1) blindFor += step;
                 if (blindFor < NO_PICTURE_AFTER_S) return;
-                pictureSettled = true;
-                noteNoPicture(id);
-                const next = pickStream(id);
-                if (!isTranscodeUrl(next)) return; // no transcode on offer: the sound plays on
-                const t = effectivePlayhead(video, id);
-                showSpinner(cell);
-                seekBases.set(id, t > 0 ? t : 0);
-                video.src = t > 0 ? withStart(next, t) : next;
-                applyLoopState(id, video);
-                video.play().catch(() => {});
+                // To the transcode; with none on offer, the sound plays on.
+                toTranscode(true);
             });
             // The tile's timers stop, and no recovery starts; the video plays
             // on (a crossfade's old one, see crossfadeOut).
@@ -5746,6 +5788,7 @@
                     } else {
                         seekBases.delete(id);
                         video.src = src;
+                        startAt = t;
                         if (t > 0) video.addEventListener('loadedmetadata', () => { try { video.currentTime = t; } catch {} }, { once: true });
                     }
                     applyLoopState(id, video);
