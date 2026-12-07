@@ -109,12 +109,21 @@
     // Pull the authoritative queue from config into the local cache.
     // Cheap; called on load, on a poll, on visibility, and on the
     // cross-tab storage event so the buttons always reflect reality.
+    //
+    // As in the player: no sync starts while a write of ours is out, and one
+    // whose read was out when a write began drops what it read, which can be
+    // the queue from before the change. Reflected, that queue undid the
+    // change on every button until the next poll.
     let syncing = false;
+    let pendingConfigWrites = 0;
+    let configWritesBegun = 0;
     async function syncFromConfig() {
-        if (syncing) return;
+        if (syncing || pendingConfigWrites > 0) return;
         syncing = true;
+        const begun = configWritesBegun;
         try {
             const q = await fetchConfigQueue();
+            if (configWritesBegun !== begun || pendingConfigWrites > 0) return;
             if (JSON.stringify(q) !== localStorage.getItem(STORAGE_KEY)) reflectQueue(q);
         } catch { /* offline / transient — keep the cache */ }
         finally { syncing = false; }
@@ -128,6 +137,13 @@
     // read-back-and-retry is what makes concurrency safe.
     // Returns 'written', 'skipped' (the mutator aborted) or 'failed'.
     async function mutateConfigQueue(mutator, opts) {
+        pendingConfigWrites++;
+        configWritesBegun++;
+        try { return await writeThroughConfig(mutator, opts); }
+        finally { pendingConfigWrites--; }
+    }
+
+    async function writeThroughConfig(mutator, opts) {
         opts = opts || {};
         for (let attempt = 0; attempt < 4; attempt++) {
             let items;
