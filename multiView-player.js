@@ -4768,21 +4768,30 @@
         if (paired.some((v, k) => v !== k)) orders.push(paired);
 
         // How a layout does: the share of each video it loses, how far tile
-        // sizes stray from an equal share, and extra weight on the worst tile
-        // and on any tile under a third of an equal share. Lower is better.
+        // sizes stray from an equal share, and extra weight on the worst tile,
+        // on any tile under a third of an equal share, and on a biggest tile
+        // over about 4 times the smallest's area (twice as wide and twice as
+        // tall; 4.5 leaves room for the gaps, which push a half-size tile just
+        // past 4), so no one tile towers over another. That limit gives way
+        // before a video is cut to under half: the last term weighs as much.
+        // Lower is better.
         function score(rects) {
-            let lost = 0, dev = 0, least = 1, small = 0;
+            let lost = 0, dev = 0, least = 1, small = 0, maxArea = 0, minArea = Infinity;
             rects.forEach((r, i) => {
                 if (!(r.width > 0 && r.height > 0)) { lost += 1; least = 0; small = Infinity; return; }
                 const b = r.width / r.height, a = real[i];
                 const shown = Math.min(a, b) / Math.max(a, b);
                 lost += 1 - shown;
                 least = Math.min(least, shown);
-                const x = Math.log(r.width * r.height / share);
+                const area = r.width * r.height;
+                maxArea = Math.max(maxArea, area);
+                minArea = Math.min(minArea, area);
+                const x = Math.log(area / share);
                 dev += x * x;
                 small = Math.max(small, Math.log(0.33) - x);
             });
-            return lost / n + 0.25 * Math.sqrt(dev / n) + 2 * Math.max(0, 0.6 - least) + 1.5 * Math.max(0, small);
+            return lost / n + 0.25 * Math.sqrt(dev / n) + 2 * Math.max(0, 0.6 - least) + 1.5 * Math.max(0, small)
+                + 10 * Math.max(0, Math.log(maxArea / minArea / 4.5)) + 10 * Math.max(0, 0.5 - least);
         }
 
         // Rows at their natural heights, scaled together to fill H. Edges are
