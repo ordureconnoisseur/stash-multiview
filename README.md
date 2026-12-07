@@ -30,50 +30,46 @@ A Stash plugin that lets you put scenes and live search filters on a wall from a
 
 ## Usage
 
-### Picking Mode
+### The Multiview Button
 
-On any scene browse page, click the grid icon button in the toolbar (next to the view mode buttons, before the zoom slider) to enable **Picking Mode**. While active:
+Every list of scenes in Stash (the scenes page, and the Scenes tab of a performer, studio, tag or group) has a **Multiview** button at the end of its toolbar, with how many tiles are on the wall. On a phone it shows the mark and the number. Press it for the Multiview panel:
 
-- Each scene card shows a **+** button — click to put that scene on the wall (turns orange with a ✓ when it is on)
-- A **+** button appears next to Stash's filter icon: click it to add the **current search** as a moving tile
-- On image pages, **image clips** get the **+** button too (see [Image Clips](#image-clips))
+- **Play from** says what it will send, in the words the tiles will be labelled with: the list, as in **Tag: Outdoor, newest first, starting at 21**, or **3 ticked scenes** when you have ticked scenes with Stash's checkboxes.
+- **Order**: **In this order** plays the list as it is sorted, starting with the first scene on the page you are on, and each tile that moves on takes the next scene down the list. **Shuffled** plays the list's scenes in random order. A list sorted at random starts on Shuffled.
+- **Tiles**: how many to add, with **−** and **+**, and how much room is left. The player's Add panel uses the same count.
+- **Add 4 tiles** puts new moving tiles at the end of the wall. On an empty wall it says **Play 4 tiles** and opens the wall in a new tab too. When the wall is full (16 tiles) the panel says so instead.
+- **Replace 3 following tiles** makes every moving tile follow this list, each in its own place. Your picks and image clips stay as they are. It is greyed out while no tile follows anything.
+- **+ on cards** turns on the **+** on each card (see below), and **Open the wall** opens the player in a new tab.
 
-A floating launcher in the bottom-right shows what is on the wall and opens the player. It counts your picks and your moving tiles as separate badges; hover one to see what it counts.
+With scenes ticked, **Add** puts the ones that are not on the wall yet at the end of it, as your picks, while there is room. **Replace** puts them in the moving tiles' places, in order: if there are more of them, the rest go on at the end, and if there are fewer, the moving tiles left over come off. The panel says when some are on the wall already.
 
-The wall holds up to **16 tiles** (your picks and moving tiles together).
+A note at the bottom right says what changed, with **Open the wall** and **Undo**. Undo leaves the wall alone if it has changed since (a tile removed in the player, say). If the browser blocks the new tab, the note says so and stays until you close it.
 
-![Picking Mode](screenshot-picking.png)
+Escape, a press outside the panel, or the button again closes it. On a phone it opens from the bottom of the screen. On the images list and other lists of cards, the panel has just **+ on cards** and **Open the wall**.
+
+### + on Cards
+
+Turn on **+ on cards** in the Multiview panel and each scene card gets a **+** button: press it to put that scene on the wall, and again to take it off. It turns orange with a ✓ while the scene is on the wall. On image pages, **image clips** get it too (see [Image Clips](#image-clips)). The switch is remembered in your browser.
 
 ### Moving Tiles
 
-The scenes you add one by one are **your picks**: they stay on the wall until you take them off. A **moving tile** follows a search instead. When the player opens it picks a scene matching that search, and when the scene ends it goes on to another, so it keeps a stream from that search running next to your picks. Tiles from a search, from **Play this list**, from **+ Add** and from **More of** are all moving tiles.
+The scenes you add one by one are **your picks**: they stay on the wall until you take them off. A **moving tile** follows a search instead. When the player opens it picks a scene matching that search, and when the scene ends it goes on to another, so it keeps a stream from that search running next to your picks. Tiles from the **Multiview** button, from **+ Add** and from **More of** are all moving tiles.
 
 A moving tile's label says what it follows, with the scene's title under it in smaller type:
 
 | Label | Follows |
 |---|---|
-| The performer's name, **Tag: Outdoor**, or **Studio:** and the studio's name | A search for a performer, tag or studio (from **+** in Picking Mode, **More of** or **+ Add**) |
+| The performer's name, **Tag: Outdoor**, or **Studio:** and the studio's name | A performer, tag or studio (from **More of** or **+ Add**, or **Shuffled** from the **Multiview** button on its page) |
 | **Search: beach** | A search by text |
 | **Rating over 4 stars** | A filter from a list in Stash, in words |
 | **Any scene** | **+ Add** with nothing picked to follow |
-| **Tag: Outdoor, newest first, 21 of 140** | **Play this list**: the list, its sort, and where this tile's scene is in it |
+| **Tag: Outdoor, newest first, 21 of 140** | A list sent **In this order** from the **Multiview** button: the list, its sort, and where this tile's scene is in it |
 
 **, unplayed** ends the label when the tile plays only scenes you haven't played. A search with more in it shows its first two parts, as in **Tag: Outdoor · Search: beach**, then a count of the rest (**+2**). Performer, tag and studio names are fetched together in one request and remembered in your browser.
 
-A list remembers its place in your browser: open the wall again and its tiles go on from there. Sent again with **Play this list**, it starts from the page you sent it from.
+A list remembers its place in your browser: open the wall again and its tiles go on from there. Sent again from the **Multiview** button, it starts from the page you sent it from, unless tiles on the wall already follow it: then they go on.
 
 If what a tile follows finds nothing, or every match is already on another tile, the tile stays, dark, and says so, with **More of** and **Remove**. **More of** opens a search for performers, tags and studios, as in the Add panel: pick one and the tile follows it instead, with **Undo**. When Stash did not answer, the tile has **Try again** as well.
-
-To add a moving tile from a search: enable Picking Mode, apply your search in Stash, then click the **+** next to the filter icon in the toolbar. The button is only visible while Picking Mode is active.
-
-### Play This List
-
-On the scenes list, and on the Scenes tab of a performer, studio, tag or group, a **Multiview** button (the Multiview mark with a play triangle for one of its tiles, and its name; on a phone, the mark alone) sits right after the Picking Mode toggle. Its tooltip says what it will do: **Play this list in Multiview (replaces the tiles on the wall)**, or **Play 3 ticked scenes in Multiview (replaces the tiles on the wall)** when scenes are ticked. It opens the player on what you are looking at, with or without Picking Mode:
-
-- **Scenes ticked** with Stash's checkboxes go on the wall as your picks, up to 16. The button shows how many.
-- **Nothing ticked**: the wall gets as many moving tiles as the Add panel's count, playing this list in its own order (your search, filters and sort, even a random sort), starting with the first scene on the page you are on. Each tile that moves on takes the next scene down the list, and at the end it goes round to the top. Their label is the list's name and sort, as in **List: Outdoor, newest first**.
-
-It **replaces** the tiles on the wall. A note at the bottom right, next to the launcher, says how many tiles it replaced, with **Undo** to put them back. Undo leaves the wall alone if it has changed since (a tile removed in the player, say). If the browser blocks the player's new tab, the note has an **Open Multiview** link instead.
 
 ### Adding Tiles
 
@@ -92,19 +88,19 @@ The new tiles are moving tiles. Each is labelled with what it follows, or **Any 
 
 ### Scene Detail Page
 
-On an individual scene's page, a grid icon button appears in the scene toolbar. Click it to put that scene on the wall or take it off — it turns orange while it is on.
+A scene's own page has a grid button in its toolbar: press it to put the scene on the wall or take it off. It turns orange while the scene is on the wall.
 
 ### Image Clips
 
-Clips that Stash keeps as images (animated GIFs, and short videos in image galleries) can go on the wall next to your picks. With Picking Mode on, clip cards on the images list, in a gallery or on a performer's images tab get the same **+** button, and a clip's own page gets the grid button in its toolbar. Still images don't get a button: there is nothing to play.
+Clips that Stash keeps as images (animated GIFs, and short videos in image galleries) can go on the wall next to your picks. With **+ on cards** on, clip cards on the images list, in a gallery or on a performer's images tab get the same **+** button, and a clip's own page gets the grid button in its toolbar. Still images don't get a button: there is nothing to play.
 
 In the player a clip loops on its own, muted, with no seekbar. Its **O** button adds to the image's O counter, and **✕** takes it off the wall. Clips never add plays or watch time. They count toward the 16 tiles like scenes do.
 
-### Launching the Player
+### Opening the Wall
 
-Once you have tiles on the wall, the floating launcher in the bottom-right counts your picks and your moving tiles. Click the grid icon to open the player in a new tab, or **✕** to clear the wall; a note then offers **Undo** for a few seconds. Turn picking mode off with its toolbar button.
+**Open the wall** in the Multiview panel, or in the note after you send tiles, opens the player in a new tab. **Play** on an empty wall opens it too.
 
-The wall is shared across tabs — changes on one tab are immediately reflected in another.
+The wall is shared across tabs: a change on one shows on the others at once.
 
 ![Player](screenshot-player.png)
 
@@ -285,14 +281,14 @@ On Stash's pages, multiView offers `window.multiView`, so a theme can show the w
 | Call | Does |
 |---|---|
 | `getQueue()` | The wall as stored: scene id strings and filter objects |
-| `getPicking()`, `setPicking(on)` | Read or set picking mode |
+| `getPicking()`, `setPicking(on)` | Read or set **+ on cards** (the switch in the Multiview panel, once called picking mode) |
 | `toggleScene(id)` | Puts a scene on the wall, or takes it off |
 | `removeAt(index)` | Removes the item seen at `index`, matched by value, so a change from another device in between never removes a different one |
-| `canAddFilter()`, `addFilterSlot()` | Whether this page's list can become a moving tile, and adds it |
-| `clear()` | Clears the wall, with the same Undo note as the launcher's **✕** |
+| `canAddFilter()`, `addFilterSlot()` | Whether this page is a list of scenes with a search, and adds one moving tile that follows it, shuffled |
+| `clear()` | Clears the wall, with a note that offers **Undo** |
 | `open()` | Opens the player in a new tab |
 
-The calls that change the wall return a promise of `'written'`, `'skipped'` or `'failed'`. A `multiview:change` event on `window` follows every change to the wall or to picking mode, with `{ queue, picking }` in its `detail`.
+The calls that change the wall return a promise of `'written'`, `'skipped'` or `'failed'`. A `multiview:change` event on `window` follows every change to the wall or to **+ on cards**, with `{ queue, picking }` in its `detail`.
 
 ## Support
 
