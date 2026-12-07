@@ -2026,7 +2026,9 @@
 
     function loadPlayerSettings(saved = {}) {
         return {
-            directPlay: saved.directPlay ?? false,
+            // On unless turned off: a file this browser can't play goes to
+            // Stash's transcode by itself (see toTranscode).
+            directPlay: saved.directPlay ?? true,
             quality: { ...DEFAULT_QUALITY, ...(saved.quality || {}) },
             focusMode: saved.focusMode ?? false,
             wheelSeek: saved.wheelSeek ?? false,
@@ -2132,7 +2134,7 @@
         dpLabel.textContent = 'Direct Play';
         const dpDesc = document.createElement('span');
         dpDesc.className = 'mv-settings-dp-desc';
-        dpDesc.textContent = 'Stream the original file without transcoding. Recommended for NAS or low-powered servers.';
+        dpDesc.textContent = "Plays your files as they are and uses Stash's transcode only for a file your browser can't play. Turn off to always use Stash's transcode (uses less bandwidth away from home).";
         dpText.append(dpLabel, dpDesc);
         const dpToggle = document.createElement('input');
         dpToggle.type = 'checkbox';
@@ -2440,6 +2442,10 @@
 
         // Quality section
         const { section: qualSection, rows: qualRows } = makeSection('Quality per Grid Size');
+        const qualNote = document.createElement('div');
+        qualNote.className = 'mv-settings-dp-desc';
+        qualNote.textContent = "Applies to tiles on Stash's transcode: every tile with Direct Play off, and with it on, only a file your browser can't play.";
+        qualRows.appendChild(qualNote);
 
         const selects = {};
         GRID_ROWS.forEach(({ key, label }) => {
@@ -2449,7 +2455,6 @@
             lbl.textContent = label;
             const sel = document.createElement('select');
             sel.className = 'mv-quality-select';
-            sel.disabled = playerSettings.directPlay;
             QUALITY_OPTIONS.forEach(opt => {
                 const o = document.createElement('option');
                 o.value = opt.value;
@@ -2470,7 +2475,6 @@
         dpToggle.addEventListener('change', () => {
             playerSettings.directPlay = dpToggle.checked;
             savePlayerSettings();
-            Object.values(selects).forEach(sel => { sel.disabled = dpToggle.checked; });
             applyQualityToAllCells();
         });
 
