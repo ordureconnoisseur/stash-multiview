@@ -46,8 +46,11 @@
     // concurrent change from another client is never clobbered.
 
     // Fast synchronous read of the local cache — for rendering buttons.
+    // A queue edited by hand can hold a null: it is skipped.
+    const withoutNulls = q => Array.isArray(q) ? q.filter(it => it != null) : q;
+
     function getQueue() {
-        try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
+        try { return withoutNulls(JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')); }
         catch { return []; }
     }
 
@@ -63,7 +66,7 @@
         // empty wall). Throw so they keep the cache and skip the write.
         if (!r.ok || j?.errors?.length || !plugins) throw new Error('multiView: config read failed');
         const raw = plugins.multiView?.queue;
-        try { const a = JSON.parse(raw || '[]'); return Array.isArray(a) ? a : []; }
+        try { const a = JSON.parse(raw || '[]'); return Array.isArray(a) ? withoutNulls(a) : []; }
         catch { return []; }
     }
 
