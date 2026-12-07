@@ -508,7 +508,7 @@
                 <button id="mv-open-btn" title="Open Multiview">${GRID_ICON_SVG}</button>
                 <span id="mv-scene-count" class="mv-launcher-count"></span>
                 <span id="mv-filter-count" class="mv-launcher-count mv-launcher-filter-count"></span>
-                <button id="mv-clear-queue" title="Clear queue">&times;</button>
+                <button id="mv-clear-queue" title="Clear the wall">&times;</button>
             `;
             document.body.appendChild(el);
             toastSizer?.observe(el, { box: 'border-box' });
@@ -534,11 +534,16 @@
         const filterEl = document.getElementById('mv-filter-count');
         const clearBtn = document.getElementById('mv-clear-queue');
 
+        // What each number counts, said in its tooltip.
+        const clips = getQueue().filter(isImageEntry).length, scenes = sceneCount - clips;
+        const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
         sceneEl.textContent = sceneCount;
         sceneEl.style.display = sceneCount ? '' : 'none';
+        sceneEl.title = [scenes && plural(scenes, 'scene'), clips && plural(clips, 'clip')].filter(Boolean).join(' and ') + ' on the wall';
         filterEl.textContent = filterCount;
         filterEl.style.display = filterCount ? '' : 'none';
-        clearBtn.title = total ? 'Clear queue' : 'Disable picking mode';
+        filterEl.title = plural(filterCount, 'moving tile') + ' on the wall';
+        clearBtn.title = total ? 'Clear the wall' : 'Disable picking mode';
     }
 
     // Writing text, even the same text, swaps the text node: a change the
@@ -708,9 +713,9 @@
 
     function playListTitle() {
         const picked = selectedSceneIds().length;
-        if (picked > MAX_QUEUE) return `Play the first ${MAX_QUEUE} of ${picked} ticked scenes in Multiview (replaces the queue)`;
-        if (picked) return `Play ${picked} ticked scene${picked === 1 ? '' : 's'} in Multiview (replaces the queue)`;
-        return 'Play this list in Multiview (replaces the queue)';
+        if (picked > MAX_QUEUE) return `Play the first ${MAX_QUEUE} of ${picked} ticked scenes in Multiview (replaces the tiles on the wall)`;
+        if (picked) return `Play ${picked} ticked scene${picked === 1 ? '' : 's'} in Multiview (replaces the tiles on the wall)`;
+        return 'Play this list in Multiview (replaces the tiles on the wall)';
     }
 
     function updatePlayListBtn(btn) {
@@ -778,7 +783,7 @@
             await writeConfigQueue(items);
         } catch {
             tab?.close();
-            alert('Stash did not answer, so the Multiview queue was not changed.');
+            alert('Stash did not answer, so the Multiview wall was not changed.');
             return;
         }
         reflectQueue(items);
@@ -821,9 +826,9 @@
                 undo.disabled = true;
                 const was = JSON.stringify(written);
                 const done = await mutateConfigQueue(items => JSON.stringify(items) === was ? previous.slice() : null);
-                msg.textContent = done === 'written' ? 'The queue is back as it was.'
-                    : done === 'skipped' ? 'The queue has changed since, so Undo left it as it is.'
-                    : 'Stash did not answer. The queue was not put back.';
+                msg.textContent = done === 'written' ? 'The wall is back as it was.'
+                    : done === 'skipped' ? 'The wall has changed since, so Undo left it as it is.'
+                    : 'Stash did not answer, so the wall was not put back.';
                 undo.remove();
                 clearTimeout(toastTimer);
                 toastTimer = setTimeout(() => toast.remove(), 3000);

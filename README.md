@@ -1,6 +1,6 @@
 # Multi-View Player
 
-A Stash plugin that lets you queue scenes and live search filters from any browse page and watch up to 16 simultaneously in a minimal grid player. Moving tiles follow a search, a performer, a tag or a list and go on to the next matching scene when each one ends, and any tile can loop a range you pick out of its scene.
+A Stash plugin that lets you put scenes and live search filters on a wall from any browse page and watch up to 16 at once in a minimal grid player. Moving tiles follow a search, a performer, a tag or a list and go on to the next matching scene when each one ends, and any tile can loop a range you pick out of its scene.
 
 ## Requirements
 
@@ -34,19 +34,19 @@ A Stash plugin that lets you queue scenes and live search filters from any brows
 
 On any scene browse page, click the grid icon button in the toolbar (next to the view mode buttons, before the zoom slider) to enable **Picking Mode**. While active:
 
-- Each scene card shows a **+** button — click to queue that scene (turns orange with a ✓ when queued)
+- Each scene card shows a **+** button — click to put that scene on the wall (turns orange with a ✓ when it is on)
 - A **+** button appears next to Stash's filter icon: click it to add the **current search** as a moving tile
 - On image pages, **image clips** get the **+** button too (see [Image Clips](#image-clips))
 
-A floating launcher in the bottom-right shows your queue and opens the player. It counts your picks and your moving tiles as separate badges.
+A floating launcher in the bottom-right shows what is on the wall and opens the player. It counts your picks and your moving tiles as separate badges; hover one to see what it counts.
 
-You can queue up to **16 tiles** (your picks and moving tiles together).
+The wall holds up to **16 tiles** (your picks and moving tiles together).
 
 ![Picking Mode](screenshot-picking.png)
 
 ### Moving Tiles
 
-The scenes you queue one by one are **your picks**: they stay on the wall until you take them off. A **moving tile** follows a search instead. When the player opens it picks a scene matching that search, and when the scene ends it goes on to another, so it keeps a stream from that search running next to your picks. Tiles from a search, from **Play this list**, from **Roulette** and from **More of** are all moving tiles.
+The scenes you add one by one are **your picks**: they stay on the wall until you take them off. A **moving tile** follows a search instead. When the player opens it picks a scene matching that search, and when the scene ends it goes on to another, so it keeps a stream from that search running next to your picks. Tiles from a search, from **Play this list**, from **Roulette** and from **More of** are all moving tiles.
 
 A moving tile's label says what it follows, with the scene's title under it in smaller type:
 
@@ -63,12 +63,12 @@ To add a moving tile from a search: enable Picking Mode, apply your search in St
 
 ### Play This List
 
-On the scenes list, and on the Scenes tab of a performer, studio, tag or group, a **Multiview** button (the Multiview mark with a play triangle for one of its tiles, and its name; on a phone, the mark alone) sits right after the Picking Mode toggle. Its tooltip says what it will do: **Play this list in Multiview (replaces the queue)**, or **Play 3 ticked scenes in Multiview (replaces the queue)** when scenes are ticked. It opens the player on what you are looking at, with or without Picking Mode:
+On the scenes list, and on the Scenes tab of a performer, studio, tag or group, a **Multiview** button (the Multiview mark with a play triangle for one of its tiles, and its name; on a phone, the mark alone) sits right after the Picking Mode toggle. Its tooltip says what it will do: **Play this list in Multiview (replaces the tiles on the wall)**, or **Play 3 ticked scenes in Multiview (replaces the tiles on the wall)** when scenes are ticked. It opens the player on what you are looking at, with or without Picking Mode:
 
 - **Scenes ticked** with Stash's checkboxes go on the wall as your picks, up to 16. The button shows how many.
 - **Nothing ticked**: the wall gets as many moving tiles as Roulette's count, playing this list in its own order (your search, filters and sort, even a random sort), starting with the first scene on the page you are on. Each tile that moves on takes the next scene down the list, and at the end it goes round to the top. Their label is the list's name and sort, as in **List: Outdoor, newest first**.
 
-It **replaces** the queue. A note at the bottom right, next to the queue launcher, says how many tiles it replaced, with **Undo** to put them back. Undo leaves the queue alone if it has changed since (a tile removed in the player, say). If the browser blocks the player's new tab, the note has an **Open Multiview** link instead.
+It **replaces** the tiles on the wall. A note at the bottom right, next to the launcher, says how many tiles it replaced, with **Undo** to put them back. Undo leaves the wall alone if it has changed since (a tile removed in the player, say). If the browser blocks the player's new tab, the note has an **Open Multiview** link instead.
 
 ### Roulette Mode
 
@@ -85,7 +85,7 @@ Roulette tiles are moving tiles. Each is labelled **Random**, or **Random:** and
 
 ### Scene Detail Page
 
-On an individual scene's page, a grid icon button appears in the scene toolbar. Click it to toggle that scene in or out of your queue — it turns orange when queued.
+On an individual scene's page, a grid icon button appears in the scene toolbar. Click it to put that scene on the wall or take it off — it turns orange while it is on.
 
 ### Image Clips
 
@@ -95,9 +95,9 @@ In the player a clip loops on its own, muted, with no seekbar. Its **O** button 
 
 ### Launching the Player
 
-Once you have tiles queued, the floating launcher in the bottom-right counts your picks and your moving tiles. Click the grid icon to open the player in a new tab, or **✕** to clear the queue.
+Once you have tiles on the wall, the floating launcher in the bottom-right counts your picks and your moving tiles. Click the grid icon to open the player in a new tab, or **✕** to clear the wall.
 
-The queue is shared across tabs — changes on one tab are immediately reflected in another.
+The wall is shared across tabs — changes on one tab are immediately reflected in another.
 
 ![Player](screenshot-player.png)
 
@@ -194,14 +194,14 @@ Moving tiles don't take a loop: their scene changes as they go on, so a saved ra
 
 Drag a tile onto another one and the two swap places. The tile you drag dims and the one it will swap with gets an outline; let go to swap, or press Esc to cancel. Both keep playing where they were. **Undo** in the note at the bottom swaps them back.
 
-The new order is saved to the queue, so it is the order you get the next time you open the player, and the order other devices see. In Focus Mode the tiles are laid out again in the new order.
+The new order is saved, so it is the order you get the next time you open the player, and the order other devices see. In Focus Mode the tiles are laid out again in the new order.
 
 ### Tile Menu
 
 The **⋯** button on each tile opens its menu, for the things you do less often.
 
 - **Rotate** and **Flip** (see below).
-- **More of** lists the scene's performers and tags. Pick one and a new moving tile goes up next to this one, labelled with that name and playing their scenes one after another. When the wall is full (16), the new tile takes this one's place. It is saved to the queue like any moving tile.
+- **More of** lists the scene's performers and tags. Pick one and a new moving tile goes up next to this one, labelled with that name and playing their scenes one after another. When the wall is full (16), the new tile takes this one's place. It is saved with the wall like any moving tile.
 
 ### Next all
 
@@ -229,7 +229,7 @@ After you take a tile off with **✕**, swap two by dragging, **Roll**, **Next a
 - **Next all**: the tiles that haven't moved on since go back to their old scenes.
 - **O All**: the note says how many scenes got an O, and Undo takes exactly those Os off again, leaving any others the scenes have. If one was already taken off in Stash, the note says so and takes no other in its place.
 
-The queue is shared with your other tabs and devices, so Undo only changes it while it is still as the action left it. If something else has changed it since, the note says so and leaves it alone.
+The wall is shared with your other tabs and devices, so Undo only changes it while it is still as the action left it. If something else has changed it since, the note says so and leaves it alone.
 
 ### Play Counts
 
