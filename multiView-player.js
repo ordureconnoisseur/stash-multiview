@@ -115,6 +115,20 @@
     // or an image), or null for a filter slot.
     const fixedKeyOf = item => typeof item === 'string' ? item : (isImageItem(item) ? imageKey(String(item.id)) : null);
 
+    // A source that finds nothing keeps its tile, dark, with the reason
+    // (buildNothingCell), instead of leaving the wall. Its key is `none:<n>`,
+    // which no scene id can be, and filterBackedCells maps it to its slot as
+    // for any following tile, so ⏭, Next all, Remove and swaps work on it.
+    const NONE_KEY_PREFIX = 'none:';
+    const isNoneKey = id => typeof id === 'string' && id.startsWith(NONE_KEY_PREFIX);
+    const nothingWhy = new Map();   // none key -> 'none' (no match), 'taken' (all on the wall), 'failed'
+    let noneSeq = 0;
+    function newNoneKey(why) {
+        const key = NONE_KEY_PREFIX + (++noneSeq);
+        nothingWhy.set(key, why);
+        return key;
+    }
+
     // ── Stream URL + playhead helpers ──────────────────────────────────────
     // A transcoded stream URL carries a container extension; a direct stream
     // (/scene/ID/stream) does not. This decides whether seeking must go through
@@ -516,9 +530,11 @@
     // two slots the same scene, and the grid shows one cell per scene, so
     // the wall came up short.
     // `strict`: throw when Stash doesn't answer, rather than find nothing.
-    async function resolveFilterScenes(item, count, exclude = new Set(), { strict = false } = {}) {
+    // `info.matched`: how many scenes matched before `exclude`, so a caller
+    // that got nothing can say whether nothing matches or all are taken.
+    async function resolveFilterScenes(item, count, exclude = new Set(), { strict = false, info = null } = {}) {
         if (count <= 0) return [];
-        if (isListFilter(item.filter)) return resolveListScenes(item.filter, count, exclude, strict);
+        if (isListFilter(item.filter)) return resolveListScenes(item.filter, count, exclude, strict, info);
         try {
             const f = item.filter || {};
             const findFilter = { per_page: Math.min(100, count + exclude.size + 2), sort: 'random' };
@@ -537,6 +553,7 @@
             const found = data?.data?.findScenes;
             if (!res.ok || !found) throw new Error('findScenes');
             const ids = found.scenes.map(s => String(s.id));
+            if (info) info.matched = ids.length;
             return [...new Set(ids)].filter(id => !exclude.has(id)).slice(0, count);
         } catch (e) { if (strict) throw e; return []; }
     }
@@ -546,11 +563,34 @@
     // carry the list's sort (`sort`, `dir`) and where the page on screen
     // starts in it (`from`). They take the list's scenes in order, starting
     // there, and each one moving on takes the next not on the wall, round to
-    // the top at the end. Where the list has got to is kept per list while
-    // the player is open; opened again, it starts from the top of that page.
+    // the top at the end. Where each list has got to is kept in this
+    // browser (localStorage), so the wall opened again goes on from there;
+    // sent again from Stash, a list starts from its page (multiView.js
+    // drops its place). Never in the config: moving on costs no write.
     const LIST_PAGE = 50;
     const LIST_PAGE_LIFE_MS = 5 * 60000;
-    const listCursor = new Map();   // list key -> index of the next scene
+    const CURSOR_KEY = 'stash-multiview-cursor';
+    const CURSOR_MAX = 60;
+    // list key -> index of the next scene. Read through each time, so a
+    // place Stash's page dropped is gone here too.
+    const listCursor = {
+        read() {
+            try { const o = JSON.parse(localStorage.getItem(CURSOR_KEY) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }
+            catch { return {}; }
+        },
+        write(o) {
+            const keys = Object.keys(o);
+            for (const k of keys.slice(0, Math.max(0, keys.length - CURSOR_MAX))) delete o[k];
+            try { localStorage.setItem(CURSOR_KEY, JSON.stringify(o)); } catch {}
+        },
+        has(k) { return Number.isInteger(this.read()[k]); },
+        get(k) { const v = this.read()[k]; return Number.isInteger(v) ? v : undefined; },
+        set(k, v) { const o = this.read(); delete o[k]; o[k] = v; this.write(o); },
+        delete(k) { const o = this.read(); delete o[k]; this.write(o); },
+    };
+    // Where each scene a list tile took sits in its list, for the label
+    // ("21 of 140"): list key + '|' + scene id -> { n, total }.
+    const listPlaces = new Map();
     const listPages = new Map();    // list key + page -> { at, p: Promise<{ ids, count }> }
     const isListFilter = f => !!(f && typeof f.sort === 'string' && f.sort);
 
@@ -595,7 +635,7 @@
         else listCursor.set(mark.key, mark.at);
     }
 
-    async function resolveListScenes(f, count, exclude, strict = false) {
+    async function resolveListScenes(f, count, exclude, strict = false, info = null) {
         const key = JSON.stringify(f);
         let at = listCursor.has(key) ? listCursor.get(key) : Math.max(0, f.from | 0);
         const out = [];
@@ -610,13 +650,17 @@
                 // Past the end (or the list got shorter): round to the top.
                 if (at >= n || first >= ids.length) { if (at === 0) break; at = 0; continue; }
                 for (let i = first; i < ids.length && out.length < count && seen < n; i++) {
+                    const pos = at;
                     at++; seen++;
-                    if (!exclude.has(ids[i]) && !out.includes(ids[i])) out.push(ids[i]);
+                    if (exclude.has(ids[i]) || out.includes(ids[i])) continue;
+                    out.push(ids[i]);
+                    listPlaces.set(key + '|' + ids[i], { n: pos + 1, total: n });
                 }
                 if (seen >= n) break;   // been all the way round
             }
         } catch (e) { failed = e; /* Stash didn't answer: what we have */ }
         listCursor.set(key, total ? at % total : at);
+        if (info) info.matched = total;
         if (strict && failed && !out.length) throw failed;
         return out;
     }
@@ -634,10 +678,12 @@
         const taken = new Set(out.filter(Boolean));
         await Promise.all([...groups.values()].map(async idxs => {
             const item = rawQueue[idxs[0]];
-            const ids = await resolveFilterScenes(item, idxs.length, taken);
+            const info = {};
+            let ids = [], failed = false;
+            try { ids = await resolveFilterScenes(item, idxs.length, taken, { strict: true, info }); }
+            catch { failed = true; }
             idxs.forEach((i, n) => {
-                const id = ids[n];
-                if (!id) return;
+                const id = ids[n] || newNoneKey(failed ? 'failed' : info.matched ? 'taken' : 'none');
                 out[i] = id;
                 backing.set(id, rawQueue[i]);
             });
@@ -692,11 +738,11 @@
         return !!a && !!b && slotKey(a) === slotKey(b);
     }
 
-    // What makes two slots the same: the filter, and whether it is a roll's.
-    // A roll slot and a More of slot can share a filter but label apart, so
-    // they never trade tiles. Slots saved before `roll` count as not rolls.
+    // What makes two slots the same: the filter. `roll`, which 3.16 wrote on
+    // Roulette's slots, is still read but means nothing: those tiles label
+    // as any other with the same filter.
     function slotKey(item) {
-        return JSON.stringify(item.filter || {}) + (item.roll ? ' roll' : '');
+        return JSON.stringify(item.filter || {});
     }
 
     // Where a cell's slot sits in a raw queue (the local cache or config).
@@ -803,7 +849,7 @@
         for (const cell of document.querySelectorAll('#mv-grid > .mv-cell')) {
             const label = cell.querySelector('.mv-filter-label');
             const item = filterBackedCells.get(cell.dataset.sceneId);
-            if (label && item) label.textContent = sourceLabel(item);
+            if (label && item) label.textContent = sourceLabel(item, cell.dataset.sceneId);
         }
     }
 
@@ -816,10 +862,39 @@
         path: 'Path', title: 'Title', framerate: 'Frame rate', bitrate: 'Bitrate', video_codec: 'Codec',
     };
 
-    // The parts of a filter, each { kind, name }.
+    // A criterion in words, with its value where that is short to say:
+    // "Rating over 4 stars", "Duration under 10 min", "Organized". `plain`
+    // when only the criterion's name could be said.
+    function criterionWords(c) {
+        const word = CRITERION_WORDS[c.type] || String(c.type || 'Filter').replace(/_/g, ' ');
+        const m = c.modifier, raw = c.value;
+        const said = text => ({ text, plain: false });
+        if (m === 'IS_NULL') return said(c.type === 'rating100' ? 'Unrated' : `No ${word.toLowerCase()}`);
+        if (m === 'NOT_NULL') return said(c.type === 'rating100' ? 'Rated' : `Has ${word.toLowerCase()}`);
+        if (raw === true || raw === false || raw === 'true' || raw === 'false') {
+            return said(String(raw) === 'true' === (m !== 'NOT_EQUALS') ? word : `Not ${word.toLowerCase()}`);
+        }
+        if (c.type === 'resolution' && typeof raw === 'string') {
+            const rel = { GREATER_THAN: 'Over ', LESS_THAN: 'Under ', EQUALS: '', NOT_EQUALS: 'Not ' }[m];
+            return rel == null ? { text: word, plain: true } : said(rel + raw);
+        }
+        const a = raw?.value, b = raw?.value2;
+        if (typeof a !== 'number') return { text: word, plain: true };
+        if (c.type === 'play_count' && a === 0 && m === 'EQUALS') return said('Unplayed');
+        const fmt = c.type === 'rating100' ? n => { const s = Math.round(n / 2) / 10; return `${s} star${s === 1 ? '' : 's'}`; }
+            : c.type === 'duration' ? n => `${Math.round(n / 60)} min`
+            : n => n.toLocaleString();
+        const rel = { GREATER_THAN: 'over ', LESS_THAN: 'under ', EQUALS: '', NOT_EQUALS: 'not ' }[m];
+        if (rel != null) return said(`${word} ${rel}${fmt(a)}`);
+        if ((m === 'BETWEEN' || m === 'NOT_BETWEEN') && typeof b === 'number') return said(`${word} ${m === 'NOT_BETWEEN' ? 'not ' : ''}${fmt(a)} to ${fmt(b)}`);
+        return { text: word, plain: true };
+    }
+
+    // The parts of a filter, each { kind, name }; a criterion said only by
+    // its name is `plain`.
     function filterParts(f) {
         const parts = [];
-        const add = (kind, name) => { if (name) parts.push({ kind, name }); };
+        const add = (kind, name, plain) => { if (name) parts.push({ kind, name, plain: !!plain }); };
         if (f.performerId) add('performer', entityName('performer', f.performerId) || 'Performer');
         if (f.tagId) add('tag', entityName('tag', f.tagId) || '...');
         if (f.studioId) add('studio', entityName('studio', f.studioId) || '...');
@@ -833,25 +908,24 @@
             if (kind && labels.length && c.modifier !== 'EXCLUDES') {
                 add(kind, labels.length > 2 ? `${labels.slice(0, 2).join(', ')} +${labels.length - 2}` : labels.join(', '));
             } else {
-                add('other', CRITERION_WORDS[c.type] || String(c.type || 'Filter').replace(/_/g, ' '));
+                const w = criterionWords(c);
+                add('other', w.text, w.plain);
             }
         }
         if (f.q) add('search', f.q);
         return parts;
     }
 
-    // `bare`: names alone, as for a page's name ("Outdoor"); otherwise each
-    // says what it is ("Tag: Outdoor"), a performer's name excepted.
-    function filterName(f, bare) {
+    // Each part says what it is ("Tag: Outdoor"), a performer's name
+    // excepted: the first two, then a count of the rest.
+    function filterName(f) {
         const parts = filterParts(f);
-        if (bare && !parts.some(p => p.kind !== 'other')) return parts.length ? 'Filtered scenes' : '';
-        const shown = (bare ? parts.filter(p => p.kind !== 'other') : parts).map(p => {
-            if (bare) return p.kind === 'search' ? `"${p.name}"` : p.name;
+        const shown = parts.map(p => {
             return p.kind === 'tag' ? `Tag: ${p.name}`
                 : p.kind === 'studio' ? `Studio: ${p.name}`
                 : p.kind === 'group' ? `Group: ${p.name}`
                 : p.kind === 'search' ? `Search: ${p.name}`
-                : p.kind === 'other' && parts.length === 1 ? `Filter: ${p.name}`
+                : p.kind === 'other' && p.plain && parts.length === 1 ? `Filter: ${p.name}`
                 : p.name;
         });
         return shown.slice(0, 2).join(' · ') + (shown.length > 2 ? ` +${shown.length - 2}` : '');
@@ -892,16 +966,21 @@
         return w ? w[desc ? 1 : 0] : `${String(sort).replace(/_/g, ' ')}, ${desc ? 'descending' : 'ascending'}`;
     }
 
-    // A roll's tiles say "Random" (the marker), as does an empty filter.
-    function sourceLabel(item) {
+    // What a following tile follows, in words: the source, then the order
+    // and the place when it plays a list in order ("Tag: Outdoor, newest
+    // first, 21 of 140"). An empty search is "Any scene" ("All scenes" for
+    // a list). Unplayed only goes last. `id`: the scene the tile shows, for
+    // its place in the list.
+    function sourceLabel(item, id) {
         const f = item?.filter || {};
-        if (isListFilter(f)) return `List: ${filterName(f, true) || 'Scenes'}, ${sortWords(f.sort, f.dir)}`;
-        if (item.roll || !Object.keys(f).length) {
-            const pick = filterName({ performerId: f.performerId, tagId: f.tagId }, true);
-            const unplayed = (f.c || []).includes(UNPLAYED_C) ? ', unplayed' : '';
-            return (pick ? `Random: ${pick}` : 'Random') + unplayed;
-        }
-        return filterName(f, false) || 'Filter';
+        const unplayed = (f.c || []).includes(UNPLAYED_C);
+        const rest = unplayed ? { ...f, c: f.c.filter(c => c !== UNPLAYED_C) } : f;
+        const list = isListFilter(f);
+        const name = (filterName(rest) || (list ? 'All scenes' : 'Any scene')) + (unplayed ? ', unplayed' : '');
+        if (!list) return name;
+        const order = /^random/.test(f.sort) ? 'shuffled' : sortWords(f.sort, f.dir);
+        const place = id && listPlaces.get(JSON.stringify(f) + '|' + id);
+        return `${name}, ${order}` + (place ? `, ${place.n.toLocaleString()} of ${place.total.toLocaleString()}` : '');
     }
 
     // ── Undo ────────────────────────────────────────────────────────────
@@ -1219,10 +1298,20 @@
         // this one starts over, or with Auto, plays on for another turn.
         const ahead = cellFor(id)?._mvAuto?.next;
         let newId = ahead && !queue.includes(ahead) ? ahead : null;
+        const dark = isNoneKey(id), info = {};
+        let failed = false;
         for (let tries = 0; tries < 3 && !newId; tries++) {
-            const [pick] = await resolveFilterScenes(filterItem, 1, new Set([...queue, id, ...pickedAhead()]));
+            let pick;
+            try { [pick] = await resolveFilterScenes(filterItem, 1, new Set([...queue, id, ...pickedAhead()]), { strict: dark, info }); }
+            catch { failed = true; break; }
             if (!pick) break;
             if (!queue.includes(pick)) newId = pick;
+        }
+        if (dark && (!newId || !queue.includes(id))) {
+            nothingWhy.set(id, failed ? 'failed' : info.matched ? 'taken' : 'none');
+            const cell = cellFor(id);
+            if (cell) paintNothing(cell, id, true);
+            return;
         }
         if (!newId || !queue.includes(id)) {
             const cell = cellFor(id);
@@ -2172,7 +2261,7 @@
     }
 
     async function loadSceneMeta(ids) {
-        await Promise.all(ids.filter(id => typeof id === 'string' && !scenes[id])
+        await Promise.all(ids.filter(id => typeof id === 'string' && !scenes[id] && !isNoneKey(id))
             .map(id => isImageKey(id) ? fetchImageMeta(id) : fetchSceneMeta(id)));
     }
 
@@ -2270,7 +2359,7 @@
     // takes one off.
     async function incrementAllO() {
         const at = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
-        const ids = queue.filter(id => !scenes[id]?.noFile);
+        const ids = queue.filter(id => !scenes[id]?.noFile && !isNoneKey(id));
         const added = await Promise.all(ids.map(id => changeO(id, at, 1)));
         const done = ids.filter((id, i) => added[i].ok);
         if (!done.length) return;
@@ -3940,7 +4029,7 @@
         if (unmutedIds.size > 0) {
             unmutedIds.clear();
         } else {
-            queue.forEach(id => typeof id === 'string' && !isImageKey(id) && !scenes[id]?.noFile && unmutedIds.add(id));
+            queue.forEach(id => typeof id === 'string' && !isImageKey(id) && !isNoneKey(id) && !scenes[id]?.noFile && unmutedIds.add(id));
         }
         document.querySelectorAll('.mv-cell').forEach(applyAudioCell);
         // A crossfade's old scene too, which no longer has a tile.
@@ -4130,6 +4219,47 @@
         controls.append(removeBtn);
         overlay.append(titleEl, controls);
         cell.append(msg, overlay);
+    }
+
+    // A following tile whose source finds nothing: dark, with what it
+    // follows and why it is empty, and the two things to do about it. Try
+    // again is its ⏭ (moveOn), which keeps the tile dark if still nothing.
+    const NOTHING_HEAD = { none: 'Nothing matches', taken: 'Every match is on the wall', failed: 'Stash did not answer' };
+    const NOTHING_AGAIN = { none: 'Still nothing matches', taken: 'Every match is still on the wall', failed: 'Stash did not answer' };
+    function buildNothingCell(cell, id) {
+        cell.classList.add('mv-cell--nofile', 'mv-cell--nothing');
+        const msg = document.createElement('div');
+        msg.className = 'mv-nofile';
+        const head = document.createElement('strong');
+        const label = document.createElement('span');
+        label.className = 'mv-filter-label';
+        const row = document.createElement('div');
+        row.className = 'mv-nothing-actions';
+        const again = document.createElement('button');
+        again.type = 'button';
+        again.className = 'mv-nothing-btn mv-nothing-again';
+        again.textContent = 'Try again';
+        again.addEventListener('click', e => { e.stopPropagation(); advanceFilterCell(id); });
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'mv-nothing-btn mv-cell-remove';
+        remove.textContent = 'Remove';
+        remove.addEventListener('click', e => { e.stopPropagation(); removeScene(id); });
+        row.append(again, remove);
+        msg.append(head, label, row);
+        cell.append(msg);
+        paintNothing(cell, id);
+    }
+
+    // `again`: after Try again (or ⏭, Next all) found nothing either, so
+    // the press visibly did something.
+    function paintNothing(cell, id, again = false) {
+        const why = nothingWhy.get(id) || 'none';
+        cell.querySelector('.mv-nofile strong').textContent = (again ? NOTHING_AGAIN : NOTHING_HEAD)[why];
+        cell.querySelector('.mv-filter-label').textContent = sourceLabel(filterBackedCells.get(id), id);
+        cell.title = why === 'taken' ? 'Every scene this tile follows is on another tile. Remove one, or this tile.'
+            : why === 'failed' ? 'Stash did not answer when this tile looked for a scene.'
+            : 'No scene in Stash matches what this tile follows.';
     }
 
     // A tile going: its play time sent, its stream and timers stopped, its
@@ -4343,6 +4473,12 @@
                 return;
             }
 
+            if (isNoneKey(id)) {
+                buildNothingCell(cell, id);
+                insertCell(cell, id, idx);
+                return;
+            }
+
             const staggerSlot = newCellOrdinal++;
 
 
@@ -4535,7 +4671,7 @@
                 // The source first, the scene second and smaller.
                 const label = document.createElement('span');
                 label.className = 'mv-filter-label';
-                label.textContent = sourceLabel(filterBackedCells.get(id));
+                label.textContent = sourceLabel(filterBackedCells.get(id), id);
                 const scene = document.createElement('span');
                 scene.className = 'mv-cell-scene';
                 scene.textContent = scenes[id]?.title || id;
@@ -5014,8 +5150,7 @@
     async function loadRoulette(count, mode, want) {
         const adding = mode === 'add';
         const filter = rouletteFilter(want);
-        // `roll` tells a roll's tiles from More of ones with the same filter.
-        const item = { type: 'filter', filter, roll: true };
+        const item = { type: 'filter', filter };
         if (want.performer?.name) rememberName('performer', want.performer.id, want.performer.name);
         if (want.tag?.name) rememberName('tag', want.tag.id, want.tag.name);
         const pinned = queue.filter(id => !filterBackedCells.has(id));
@@ -5028,7 +5163,7 @@
             return what ? `No ${unplayed}scenes of ${what} that aren't on the wall already.`
                 : `No ${unplayed}scenes that aren't on the wall already.`;
         }
-        const slot = () => ({ type: 'filter', filter: JSON.parse(JSON.stringify(filter)), roll: true });
+        const slot = () => ({ type: 'filter', filter: JSON.parse(JSON.stringify(filter)) });
         // The wall and the stored queue as they were, for Undo.
         const wallBefore = queue.slice(), backedBefore = new Map(filterBackedCells);
         let before = null, after = null;

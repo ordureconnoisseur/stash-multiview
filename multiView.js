@@ -801,6 +801,19 @@
         updatePlayListBtn(btn);
     }
 
+    // The player keeps where each list has got to in this browser
+    // (`stash-multiview-cursor`, keyed by the list). A list sent again
+    // starts from the page it was sent from, not where the wall had got to.
+    function forgetListPlace(slot) {
+        if (!slot) return;
+        try {
+            const places = JSON.parse(localStorage.getItem('stash-multiview-cursor') || '{}');
+            if (!places || typeof places !== 'object' || !(JSON.stringify(slot) in places)) return;
+            delete places[JSON.stringify(slot)];
+            localStorage.setItem('stash-multiview-cursor', JSON.stringify(places));
+        } catch { /* nothing kept, or no storage */ }
+    }
+
     async function playThisList() {
         const picked = selectedSceneIds();
         // Open the tab now, while the click still allows it, and point it at
@@ -822,6 +835,7 @@
             }
             previous = await fetchConfigQueue();
             await writeConfigQueue(items);
+            if (!picked.length) forgetListPlace(items[0]?.filter);
         } catch {
             tab?.close();
             alert('Stash did not answer, so the Multiview wall was not changed.');

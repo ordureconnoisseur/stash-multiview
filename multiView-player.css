@@ -990,6 +990,29 @@ body.mv-idle .mv-cell:hover:not(.mv-popup-open) .mv-seekbar {
     background: none;
 }
 
+/* A following tile whose source finds nothing: what it follows (in the
+   accent, as on the label of a playing tile), why, and what to do. */
+.mv-cell--nothing .mv-filter-label {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.mv-nothing-actions { display: flex; gap: 8px; margin-top: 8px; }
+.mv-nothing-btn {
+    min-height: 32px;
+    padding: 0 14px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #ddd;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+.mv-nothing-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+@media (pointer: coarse) { .mv-nothing-btn { min-height: 44px; } }
+
 /* ── Loading spinner ───────────────────────────────────────────────────────── */
 
 .mv-loading {

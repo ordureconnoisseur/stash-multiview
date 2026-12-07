@@ -52,12 +52,17 @@ A moving tile's label says what it follows, with the scene's title under it in s
 
 | Label | Follows |
 |---|---|
-| The performer's name, **Tag: Outdoor**, or **Studio:** and the studio's name | A search for a performer, tag or studio (from **+** in Picking Mode, or **More of**) |
+| The performer's name, **Tag: Outdoor**, or **Studio:** and the studio's name | A search for a performer, tag or studio (from **+** in Picking Mode, **More of** or **Roulette**) |
 | **Search: beach** | A search by text |
-| **List: Outdoor, newest first** | **Play this list**: the list's name and its sort |
-| **Random**, **Random: performer or tag** | **Roulette**, with no pick or with one |
+| **Rating over 4 stars** | A filter from a list in Stash, in words |
+| **Any scene** | **Roulette** with no performer or tag picked |
+| **Tag: Outdoor, newest first, 21 of 140** | **Play this list**: the list, its sort, and where this tile's scene is in it |
 
-A search with more in it shows its first two parts, as in **Tag: Outdoor · Search: beach**, then a count of the rest (**+2**). Performer, tag and studio names are fetched together in one request and remembered in your browser.
+**, unplayed** ends the label when the tile plays only scenes you haven't played. A search with more in it shows its first two parts, as in **Tag: Outdoor · Search: beach**, then a count of the rest (**+2**). Performer, tag and studio names are fetched together in one request and remembered in your browser.
+
+A list remembers its place in your browser: open the wall again and its tiles go on from there. Sent again with **Play this list**, it starts from the page you sent it from.
+
+If what a tile follows finds nothing, or every match is already on another tile, the tile stays, dark, and says so, with **Try again** and **Remove**.
 
 To add a moving tile from a search: enable Picking Mode, apply your search in Stash, then click the **+** next to the filter icon in the toolbar. The button is only visible while Picking Mode is active.
 
@@ -81,7 +86,7 @@ In the player, click the **dice button** in the top bar (left of Settings) to op
 
 The menu remembers the count, the performer, the tag, Unplayed only and Replace or Add. If nothing matches (say every unplayed scene is already on the wall), it stays open and says so.
 
-Roulette tiles are moving tiles. Each is labelled **Random**, or **Random:** and the performer or tag you picked (with **unplayed** when Unplayed only is on), and goes on to a fresh scene of the same kind when the current one ends, with no repeats. **Undo** in the note at the bottom puts the wall back as it was before the roll.
+Roulette tiles are moving tiles. Each is labelled with the performer or tag you picked, or **Any scene** (with **unplayed** when Unplayed only is on), and goes on to a fresh scene of the same kind when the current one ends, with no repeats. **Undo** in the note at the bottom puts the wall back as it was before the roll.
 
 ### Scene Detail Page
 
