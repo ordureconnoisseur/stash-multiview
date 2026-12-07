@@ -85,7 +85,7 @@ html, body {
 /* ⋯ is the phone's: it holds what the short bar leaves out. */
 #mv-overflow-btn { display: none; }
 
-/* A phone: the short bar, "<- 9 tiles [Roulette] [Auto off] [⋯]". The back
+/* A phone: the short bar, "<- 9 tiles [+ Add] [Auto off] [⋯]". The back
    link keeps its arrow; the rest of the bar is in ⋯'s sheet. */
 @media (max-width: 520px) {
     #mv-topbar { gap: 6px; padding: 0 8px; }
@@ -148,6 +148,11 @@ html, body {
 #mv-auto-btn svg { display: none; }
 #mv-auto-btn.is-on { background: #2a2a2a; border-color: rgba(255, 255, 255, 0.4); color: #fff; }
 .mv-auto-btn-text { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* + Add: says its word, as Auto does. */
+#mv-roulette-btn { width: auto; min-width: 30px; gap: 4px; padding: 0 10px 0 8px; }
+#mv-roulette-btn svg { width: 11px; height: 11px; }
+.mv-add-btn-text { font-size: 12px; font-weight: 700; white-space: nowrap; }
 
 #mv-auto-menu {
     position: fixed;
@@ -350,6 +355,16 @@ body.mv-idle .mv-auto-menu-item { cursor: pointer !important; }
 body.mv-swapping,
 body.mv-swapping * { cursor: grabbing !important; user-select: none; }
 .mv-swap-source { opacity: 0.45; }
+/* The Add panel's Replace, hovered or focused: the tiles it takes. */
+.mv-cell--replacing::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    border: 3px dashed var(--mv-accent);
+    border-radius: 4px;
+    pointer-events: none;
+}
 .mv-swap-target::after {
     content: '';
     position: absolute;
@@ -1116,13 +1131,26 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: 16px;
+    padding: 16px 12px;
+    overflow-y: auto;
     color: #555;
 }
+/* Centred, and still all there to scroll to when it is taller than the screen. */
+#mv-empty > :first-child { margin-top: auto; }
+#mv-empty > :last-child { margin-bottom: auto; }
 
-#mv-empty svg { width: 48px; height: 48px; opacity: 0.4; }
+#mv-empty > svg { width: 48px; height: 48px; opacity: 0.4; flex-shrink: 0; }
 #mv-empty p { font-size: 14px; }
+#mv-empty .mv-empty-hint { max-width: 320px; font-size: 13px; line-height: 1.5; text-align: center; color: #777; }
+#mv-empty-add .mv-add {
+    width: min(320px, calc(100vw - 24px));
+    background: var(--mv-chrome-bg);
+    border: 1px solid var(--mv-border);
+    border-radius: 10px;
+    color: var(--mv-text);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
 #mv-empty a { color: var(--mv-accent); text-decoration: none; }
 #mv-empty a:hover { text-decoration: underline; }
 
@@ -1176,6 +1204,13 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
 }
 .mv-nothing-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
 @media (pointer: coarse) { .mv-nothing-btn { min-height: 44px; } }
+.mv-nothing-btn[hidden] { display: none; }
+
+/* A dark tile's More of: the Add panel's search, whose list pushes what
+   is under it down, since the menu scrolls. */
+.mv-cm-another .mv-pick { margin: 4px 4px 6px; }
+.mv-cm-another .mv-menu-check { padding: 4px; }
+.mv-pick--flow .mv-pick-list { position: static; box-shadow: none; max-height: 180px; }
 
 /* ── Loading spinner ───────────────────────────────────────────────────────── */
 
@@ -1496,8 +1531,9 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
     background: var(--mv-chrome-bg);
     border: 1px solid var(--mv-border);
     border-radius: 10px;
-    width: 260px;
-    overflow: hidden;
+    width: 300px;
+    /* Not hidden: the Follow search's list hangs below a short panel. */
+    overflow: visible;
     box-shadow: 0 8px 24px rgba(0,0,0,0.5);
 }
 
@@ -1516,55 +1552,6 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
     letter-spacing: 0.06em;
 }
 
-.mv-menu-slider-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.mv-menu-count {
-    font-size: 22px;
-    font-weight: 700;
-    color: var(--mv-accent);
-    min-width: 28px;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-}
-
-.mv-menu-slider {
-    flex: 1;
-    min-width: 0;
-    margin-right: 6px;
-    -webkit-appearance: none;
-    appearance: none;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--mv-border);
-    outline: none;
-    cursor: pointer;
-}
-
-.mv-menu-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--mv-accent);
-    cursor: pointer;
-    transition: transform 0.1s;
-}
-
-.mv-menu-slider::-webkit-slider-thumb:hover { transform: scale(1.2); }
-
-.mv-menu-slider::-moz-range-thumb {
-    width: 16px;
-    height: 16px;
-    border: none;
-    border-radius: 50%;
-    background: var(--mv-accent);
-    cursor: pointer;
-}
-
 .mv-menu-roll-btn {
     width: 100%;
     padding: 9px;
@@ -1581,9 +1568,8 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
 .mv-menu-roll-btn:hover { background: var(--mv-accent-hover); }
 .mv-menu-roll-btn:disabled { opacity: 0.4; cursor: default; }
 .mv-menu-roll-btn:disabled:hover { background: var(--mv-accent); }
-.mv-menu-slider:disabled { opacity: 0.4; cursor: default; }
 
-/* Roll mode segmented toggle (Replace / Add) */
+/* A segmented switch (Settings' Auto row). */
 .mv-menu-mode {
     display: flex;
     background: var(--mv-border);
@@ -1614,8 +1600,12 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
 }
 .mv-menu-hint.is-note { color: var(--mv-accent); }
 
-/* Roulette's performer and tag: a search box, or the chosen one as a chip. */
-.mv-pick { display: flex; flex-direction: column; gap: 4px; }
+/* The Add panel's Follow: what is chosen as chips, and one search for
+   performers, tags and studios, whose list opens over what is under it. */
+.mv-pick { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.mv-pick-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mv-pick-chips[hidden] { display: none; }
+.mv-pick-chips .mv-pick-chip { max-width: 100%; min-width: 0; }
 .mv-pick-input {
     width: 100%;
     padding: 7px 9px;
@@ -1631,17 +1621,23 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
 .mv-pick-input::placeholder { color: #666; }
 .mv-pick-list {
     display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 5;
     flex-direction: column;
-    max-height: 220px;
+    max-height: 212px;
     overflow-y: auto;
     border: 1px solid var(--mv-border);
     border-radius: 6px;
     background: #141414;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
 }
 .mv-pick-list.is-open { display: flex; }
 .mv-pick-item {
     display: flex;
-    justify-content: space-between;
+    align-items: baseline;
     gap: 8px;
     padding: 6px 9px;
     background: transparent;
@@ -1652,7 +1648,8 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
     text-align: left;
     cursor: pointer;
 }
-.mv-pick-item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-pick-item > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-pick-kind { color: #888; font-size: 11px; flex-shrink: 0; }
 .mv-pick-item:hover, .mv-pick-item.is-active { background: var(--mv-accent-tint); color: #fff; }
 .mv-pick-count { color: #666; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .mv-pick-chip {
@@ -1689,6 +1686,92 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
     font-size: 12px;
     color: #ccc;
     cursor: pointer;
+}
+
+/* The Add panel: Follow, Unplayed only, Tiles, then Add and Replace. */
+.mv-add-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.mv-add-fill { font-size: 12px; color: #888; font-variant-numeric: tabular-nums; }
+.mv-add-label { font-size: 12px; color: #999; }
+.mv-add > .mv-add-label { margin-bottom: -6px; }
+.mv-add-tiles { display: flex; align-items: center; gap: 8px; }
+.mv-add-tiles .mv-add-label { margin-right: 4px; }
+.mv-add-tiles .mv-menu-count { min-width: 22px; font-size: 18px; }
+.mv-add-step {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    background: #1e1e1e;
+    border: 1px solid var(--mv-border);
+    border-radius: 6px;
+    color: #ddd;
+    font: inherit;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+.mv-add-step:hover { background: #2a2a2a; color: #fff; }
+.mv-add-step:disabled { opacity: 0.35; cursor: default; }
+.mv-add-step:disabled:hover { background: #1e1e1e; color: #ddd; }
+.mv-add-room { margin-left: auto; font-size: 12px; color: #888; white-space: nowrap; }
+.mv-add-buttons { display: flex; flex-direction: column; gap: 8px; }
+.mv-add-buttons [hidden], .mv-add [hidden] { display: none; }
+.mv-add-replace {
+    width: 100%;
+    padding: 8px;
+    background: transparent;
+    border: 1px solid var(--mv-border);
+    border-radius: 6px;
+    color: #ddd;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.mv-add-replace:hover, .mv-add-replace:focus-visible { border-color: var(--mv-accent); color: #fff; outline: none; }
+.mv-add-replace.mv-off { opacity: 0.4; cursor: default; }
+.mv-add-replace.mv-off:hover { border-color: var(--mv-border); color: #ddd; }
+.mv-add-full {
+    padding: 8px 10px;
+    border: 1px dashed var(--mv-border);
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #ccc;
+}
+.mv-add .mv-menu-hint { margin-top: -4px; }
+.mv-add .mv-menu-hint:empty { display: none; }
+.mv-add-clear {
+    align-self: flex-start;
+    padding: 2px 0;
+    background: none;
+    border: none;
+    color: var(--mv-accent);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+.mv-add-clear:hover { text-decoration: underline; }
+
+/* A phone: rows a finger can hit, and type the browser won't zoom into. */
+@media (max-width: 520px) {
+    .mv-add { gap: 14px; }
+    .mv-add .mv-pick-input { min-height: 44px; font-size: 16px; }
+    .mv-add .mv-pick-item { min-height: 44px; align-items: center; font-size: 15px; }
+    .mv-add .mv-pick-kind { font-size: 13px; }
+    .mv-add .mv-pick-chip { font-size: 14px; }
+    .mv-add .mv-pick-clear { width: 36px; height: 36px; }
+    .mv-add .mv-menu-check { min-height: 44px; font-size: 15px; }
+    .mv-add .mv-add-label, .mv-add .mv-add-room, .mv-add .mv-add-fill { font-size: 14px; }
+    .mv-add .mv-add-step { width: 44px; height: 44px; font-size: 20px; }
+    .mv-add .mv-menu-roll-btn, .mv-add .mv-add-replace { min-height: 44px; font-size: 15px; }
+    .mv-add .mv-add-full, .mv-add .mv-menu-hint { font-size: 14px; }
+    .mv-add .mv-add-clear { min-height: 44px; font-size: 15px; }
+    .mv-cm-another .mv-pick-input { min-height: 44px; font-size: 16px; }
+    .mv-cm-another .mv-pick-item { min-height: 44px; align-items: center; font-size: 15px; }
+    .mv-cm-another .mv-pick-kind { font-size: 13px; }
+    .mv-cm-another .mv-menu-check { min-height: 44px; font-size: 15px; }
 }
 
 /* ── Focus mode ──────────────────────────────────────────────────────────── */

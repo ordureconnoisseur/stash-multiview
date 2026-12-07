@@ -2,9 +2,9 @@
     'use strict';
 
     const STORAGE_KEY = 'stash-multiview-queue';
+    // The Add panel's tile count (shared with the Stash side) and its last
+    // choice. Their names are from when it was Roulette.
     const ROULETTE_COUNT_KEY = 'stash-multiview-roulette-count';
-    const ROULETTE_MODE_KEY = 'stash-multiview-roulette-mode'; // 'replace' | 'add'
-    // Roulette's last performer, tag and Unplayed only.
     const ROULETTE_WANT_KEY = 'stash-multiview-roulette-want';
     const SETTINGS_KEY = 'stash-multiview-settings';
 
@@ -25,7 +25,7 @@
     const MAX_RECOVERIES = 3;
     const SUSTAINED_PLAY_MS = 20000;
     const SEEKING_SPINNER_DELAY_MS = 350;
-    // When a render adds several cells at once (initial load, roulette roll),
+    // When a render adds several cells at once (initial load, Add),
     // ramp their stream starts apart by this much per cell instead of firing
     // all N transcode requests at the same instant — a simultaneous burst
     // saturates a slow link / the shared transcoder and makes every cell stall.
@@ -233,7 +233,7 @@
     // The queue is shared with the Stash scene-list plugin, binge web,
     // binge-iOS, and multiview-ios. Config is authoritative; localStorage
     // is a local cache. The player seeds the cache from config on load,
-    // polls it, and writes its own changes (remove tile / roulette) back
+    // polls it, and writes its own changes (remove tile / Add) back
     // to config via read-modify-write so it never clobbers a concurrent
     // change from another client.
     async function fetchConfigQueue() {
@@ -515,7 +515,7 @@
         return Object.keys(sf).length ? sf : undefined;
     }
 
-    // Scenes with no file have nothing to stream, so filter and roulette
+    // Scenes with no file have nothing to stream, so filter and Add
     // slots only pick scenes that have one.
     const HAS_FILE = { value: 0, modifier: 'GREATER_THAN' };
 
@@ -752,7 +752,7 @@
     // slot with its filter, n being its rank among the cells sharing that
     // filter: identical slots are interchangeable, but their order is the
     // grid's order. The cell's own index in `queue` is no use here: filter
-    // slots that resolved to nothing are dropped from `queue`, and roulette
+    // slots that resolved to nothing are dropped from `queue`, and Add
     // adds cells before the cache catches up, so the two drift apart.
     function slotIndexFor(items, id, filterItem, rank) {
         if (!filterItem) return items.findIndex(it => fixedKeyOf(it) === id);
@@ -986,7 +986,7 @@
     }
 
     // ── Undo ────────────────────────────────────────────────────────────
-    // After a tile is removed, a swap, a roll, Next all or O All, a note at
+    // After a tile is removed, a swap, Add, Replace, Next all or O All, a note at
     // the bottom offers Undo for a few seconds. One note at a time: a new
     // action takes its place. `undo` does the undoing and returns what to
     // say after. A change to the stored queue is undone read-modify-write,
@@ -1314,7 +1314,7 @@
         closeOverflow();
     }
 
-    // The phone's short top bar keeps Roulette, Auto and ⋯; ⋯ holds the
+    // The phone's short top bar keeps + Add, Auto and ⋯; ⋯ holds the
     // rest of the bar, and Clear the wall.
     const sayButton = t => t.replace(/ (All|Screen)\b/g, m => m.toLowerCase());
     function openOverflow() {
@@ -1813,7 +1813,7 @@
         { id: 'flipHover',      label: 'Flip (hovered)',          run: e => turnCell(hoveredCell(e), 0, true) },
         { id: 'focus',          label: 'Toggle Focus Mode',       run: () => toggleFocusMode() },
         { id: 'fullscreen',     label: 'Toggle Full Screen',      run: () => toggleFullscreen() },
-        { id: 'roulette',       label: 'Open Roulette',           run: () => openMenuPanel() },
+        { id: 'roulette',       label: 'Open the Add panel',      run: () => openMenuPanel() },
         { id: 'shuffle',        label: 'Next all',                run: () => shuffleWall() },
     ];
     const DEFAULT_KEYBINDS = { playPauseHover: '', muteHover: 'Mouse1', oHover: '', loopSetA: 'a', loopSetB: 'b', loopClear: 'l', seekBack: 'ArrowLeft', seekForward: 'ArrowRight', rotateHover: 'r', flipHover: '', focus: 'f', fullscreen: '', roulette: '', shuffle: '' };
@@ -1823,7 +1823,7 @@
     // plain buttons are deliberately NOT excluded — the big play button covers a
     // cell's center, and middle/right-clicking it should still fire the shortcut
     // (left-clicks are ignored by the dispatcher via e.button === 0).
-    const MOUSE_BIND_EXCLUDE = 'a, .mv-vol-popup, #mv-settings-modal, #mv-menu-panel';
+    const MOUSE_BIND_EXCLUDE = 'a, .mv-vol-popup, #mv-settings-modal, #mv-menu-panel, #mv-empty';
     const MOUSE_LABELS = { Mouse0: 'Left Click', Mouse1: 'Middle Click', Mouse2: 'Right Click', Mouse3: 'Mouse Back', Mouse4: 'Mouse Forward' };
 
     // The cell a shortcut should act on: the click target's cell for mouse
@@ -2796,7 +2796,7 @@
     // resumes where you left off. In-memory map + a single interval that
     // snapshots all cells every PROGRESS_SAVE_INTERVAL_MS; localStorage is
     // written at most once per tick (plus an immediate flush on pagehide /
-    // visibility-hidden). Filter/roulette cells are excluded by design —
+    // visibility-hidden). Following cells are excluded by design —
     // their position has no meaning across reloads. TTL-pruned at 7 days.
     let progressMap = null;
     let progressMapDirty = false;
@@ -3122,7 +3122,7 @@
 
     // ── Auto Next ─────────────────────────────────────────────────────────
     // With Auto Next on (Settings), every tile that moves on by itself (a
-    // filter, roulette or list tile) goes on to its next scene after that
+    // filter, Add or list tile) goes on to its next scene after that
     // much play, as it does when its scene ends. Each tile's turn is a little
     // longer or shorter than the setting, so the tiles don't all change at
     // once. Only play counts: a paused or stalled tile waits. Pinned scenes
@@ -3371,7 +3371,7 @@
     // A stored loop ALWAYS has both marks: setting one mark derives the other
     // (A alone means "A to the end", B alone means "start to B"), which keeps
     // every consumer free of half-set special cases.
-    // Filter/roulette cells are excluded by design, same as resume position:
+    // Following cells are excluded by design, same as resume position:
     // their scene changes under them, so a scene-keyed loop is meaningless and
     // would fight the auto-advance.
     let loopMap = null;
@@ -3746,14 +3746,14 @@
 
     function closeCellMenu() {
         document.getElementById('mv-cell-menu')?.remove();
-        document.querySelectorAll('.mv-cell-more-btn.is-open').forEach(b => b.classList.remove('is-open'));
+        document.querySelectorAll('.mv-cell-more-btn.is-open, .mv-nothing-more.is-open').forEach(b => b.classList.remove('is-open'));
         document.removeEventListener('mousedown', onCellMenuOutside, true);
         window.removeEventListener('resize', closeCellMenu);
     }
 
     function onCellMenuOutside(e) {
         if (!e.target.isConnected) return;
-        if (!e.target.closest('#mv-cell-menu') && !e.target.closest('.mv-cell-more-btn')) closeCellMenu();
+        if (!e.target.closest('#mv-cell-menu') && !e.target.closest('.mv-cell-more-btn, .mv-nothing-more')) closeCellMenu();
     }
 
     // Above the button when it fits, else below; scrolls when neither does.
@@ -4000,11 +4000,16 @@
 
     // More of X, on its name: this tile follows X. A scene tile plays on
     // (X is in its scene) and moves on through X's scenes; an image clip,
-    // which can't move on, gives its place to one of X's scenes now.
-    // Returns why not, or null.
-    async function followHere(id, kind, entity) {
-        const item = moreOfItem(kind, entity.id);
+    // which can't move on, and a dark tile, which has no scene, give their
+    // place to one of X's scenes now. Returns why not, or null.
+    function followHere(id, kind, entity) {
         rememberName(kind, entity.id, entity.name);
+        return followItem(id, moreOfItem(kind, entity.id), entity.name);
+    }
+
+    // `name`: X in the notes. `noneWhy`: what to say when X has no scene
+    // that isn't on the wall.
+    async function followItem(id, item, name, noneWhy = `No scenes of ${name} that aren't on the wall already.`) {
         const before = filterBackedCells.get(id) || null;
         if (before && sameFilter(before, item)) return null;
         if (!queue.includes(id)) return 'The wall changed meanwhile. Try again.';
@@ -4012,7 +4017,7 @@
         let pick = id;
         if (!inPlace) {
             [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]), { strict: true });
-            if (!pick) return `No scenes of ${entity.name} that aren't on the wall already.`;
+            if (!pick) return noneWhy;
             if (!queue.includes(id) || queue.includes(pick)) return 'The wall changed meanwhile. Try again.';
         }
         const done = rewriteSlot(id, { type: 'filter', filter: { ...item.filter } });
@@ -4046,7 +4051,7 @@
         done.wrote.then(st => {
             if (st !== 'failed') return;
             back();
-            showUndo(`Stash did not answer, so the tile does not follow ${entity.name}.`, null);
+            showUndo(`Stash did not answer, so the tile does not follow ${name}.`, null);
         });
         showUndo(`This tile follows ${sourceLabel(item)} now.`, async () => {
             const no = await undoStored(done.wrote, () => done.after, items => { items[done.at] = done.was; return items; });
@@ -4085,7 +4090,7 @@
         filterBackedCells.set(pick, item);
         await loadSceneMeta([pick]);
         render();
-        showUndo(`Added a tile: ${sourceLabel(item)}.`, async () => {
+        showUndo(`Added a tile ${thatFollow(item, true)}.`, async () => {
             const no = await undoStored(wrote, () => done.after, items => { items.splice(done.at, 1); return items; });
             if (no) return no;
             if (queue.includes(pick) && sameFilter(filterBackedCells.get(pick), item)) {
@@ -4666,8 +4671,9 @@
     }
 
     // A following tile whose source finds nothing: dark, with what it
-    // follows and why it is empty, and the two things to do about it. Try
-    // again is its ⏭ (moveOn), which keeps the tile dark if still nothing.
+    // follows and why it is empty, and what to do about it: More of (pick
+    // another source) or Remove. Try again, its ⏭ (moveOn), which keeps
+    // the tile dark if still nothing, shows when Stash did not answer.
     const NOTHING_HEAD = { none: 'Nothing matches', taken: 'Every match is on the wall', failed: 'Stash did not answer' };
     const NOTHING_AGAIN = { none: 'Still nothing matches', taken: 'Every match is still on the wall', failed: 'Stash did not answer' };
     function buildNothingCell(cell, id) {
@@ -4684,12 +4690,19 @@
         again.className = 'mv-nothing-btn mv-nothing-again';
         again.textContent = 'Try again';
         again.addEventListener('click', e => { e.stopPropagation(); advanceFilterCell(id); });
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'mv-nothing-btn mv-nothing-more';
+        more.textContent = 'More of';
+        more.title = 'Pick another performer, tag or studio for this tile';
+        more.setAttribute('aria-haspopup', 'dialog');
+        more.addEventListener('click', e => { e.stopPropagation(); openNothingMenu(cell, more); });
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'mv-nothing-btn mv-cell-remove';
         remove.textContent = 'Remove';
         remove.addEventListener('click', e => { e.stopPropagation(); removeScene(id); });
-        row.append(again, remove);
+        row.append(again, more, remove);
         msg.append(head, label, row);
         cell.append(msg);
         paintNothing(cell, id);
@@ -4699,11 +4712,82 @@
     // the press visibly did something.
     function paintNothing(cell, id, again = false) {
         const why = nothingWhy.get(id) || 'none';
+        cell.querySelector('.mv-nothing-again').hidden = why !== 'failed';
         cell.querySelector('.mv-nofile strong').textContent = (again ? NOTHING_AGAIN : NOTHING_HEAD)[why];
         cell.querySelector('.mv-filter-label').textContent = sourceLabel(filterBackedCells.get(id), id);
         cell.title = why === 'taken' ? 'Every scene this tile follows is on another tile. Remove one, or this tile.'
             : why === 'failed' ? 'Stash did not answer when this tile looked for a scene.'
             : 'No scene in Stash matches what this tile follows.';
+    }
+
+    // A dark tile's More of: it has no scene to take names from, so it
+    // gets the Add panel's search. A pick, and this tile follows it, with
+    // Unplayed only as the tile had it. Picking what it follows already
+    // is Try again.
+    function openNothingMenu(cell, btn) {
+        const id = cell.dataset.sceneId;
+        const open = document.getElementById('mv-cell-menu');
+        closeCellMenu();
+        if (open && open.dataset.sceneId === id) return;
+        const was = filterBackedCells.get(id);
+        if (!was) return;
+
+        const menu = document.createElement('div');
+        menu.id = 'mv-cell-menu';
+        menu.className = 'mv-cm-another';
+        menu.dataset.sceneId = id;
+        menu.setAttribute('role', 'dialog');
+        menu.setAttribute('aria-label', 'More of');
+        const follows = document.createElement('div');
+        follows.className = 'mv-cm-follows';
+        follows.textContent = 'Follows ' + sourceLabel(was, id);
+        const heading = document.createElement('div');
+        heading.className = 'mv-cm-heading';
+        heading.textContent = 'More of';
+
+        const want = { performer: null, tag: null, studio: null, unplayed: isUnplayed(was) };
+        const note = document.createElement('div');
+        note.className = 'mv-cm-note';
+        note.textContent = 'Pick a performer, tag or studio and this tile follows it.';
+        const say = (text, error) => { note.textContent = text; note.classList.toggle('is-error', !!error); };
+        let busy = false;
+        const pickIt = async it => {
+            if (busy) return;
+            const item = addItem({ ...want, [it.kind]: { id: String(it.id), name: it.name } });
+            rememberName(it.kind, it.id, it.name);
+            if (sameFilter(item, was)) { closeCellMenu(); advanceFilterCell(id); return; }
+            busy = true;
+            say('Finding a scene…');
+            let why = null;
+            try { why = await followItem(id, item, it.name, noScenesWhy(item)); }
+            catch { why = 'Stash did not answer. Try again.'; }
+            busy = false;
+            if (!why) { closeCellMenu(); return; }
+            if (menu.isConnected) say(why, true);
+        };
+        const picker = makeSourcePicker(want, () => {}, pickIt);
+        picker.classList.add('mv-pick--flow');
+
+        const unplayedRow = document.createElement('label');
+        unplayedRow.className = 'mv-menu-check';
+        const unplayedBox = document.createElement('input');
+        unplayedBox.type = 'checkbox';
+        unplayedBox.className = 'mv-toggle';
+        unplayedBox.checked = want.unplayed;
+        unplayedBox.addEventListener('change', () => { want.unplayed = unplayedBox.checked; });
+        const unplayedText = document.createElement('span');
+        unplayedText.textContent = 'Unplayed only';
+        unplayedRow.append(unplayedText, unplayedBox);
+
+        menu.append(follows, heading, picker, unplayedRow, note);
+        if (asSheet()) menu.classList.add('mv-sheet');
+        document.body.appendChild(menu);
+        btn.classList.add('is-open');
+        placeCellMenu(menu, btn);
+        document.addEventListener('mousedown', onCellMenuOutside, true);
+        window.addEventListener('resize', closeCellMenu);
+        // The keyboard comes up on a phone only when asked for.
+        if (!asSheet()) picker.querySelector('.mv-pick-input').focus();
     }
 
     // A tile going: its play time sent, its stream and timers stopped, its
@@ -4845,10 +4929,14 @@
             grid.className = 'layout-1x1';
             empty.style.display = 'flex';
             titleEl.textContent = 'Stash Multiview';
+            closeMenuPanel();
+            mountEmptyAdd(true);
             return;
         }
 
         empty.style.display = 'none';
+        mountEmptyAdd(false);
+        document.getElementById('mv-menu-panel')?._mvPaint?.();
         titleEl.textContent = `${queue.length} tile${queue.length > 1 ? 's' : ''}`;
 
         const layout = autoLayout(queue.length);
@@ -5566,351 +5654,542 @@
         if (await seedCacheFromConfig()) resyncFromCache();
     });
 
-    // �"?�"? Roulette �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
+    // ── Add panel ───────────────────────────────────────────────────────
+    // Getting tiles onto the wall from here: what the new tiles follow
+    // (performers, tags and studios, found by one search; any scene when
+    // none is chosen), Unplayed only, and how many. Add puts them in the
+    // room left. Replace gives every tile that follows a source this one
+    // instead, in its place, and never touches the tiles that stay. Clear
+    // the wall is at its foot. It opens under its button in the top bar
+    // (a sheet on a phone), and the empty wall shows it in place of its
+    // paragraph. Tiles made here are shuffled; a Stash list in its own
+    // order comes from Stash, with its Multiview button.
 
     // Scenes never played, as a c-param (the iPhone app's is the same).
     const UNPLAYED_C = '("type":"play_count","modifier":"EQUALS","value":("value":0))';
+    const ADD_KINDS = ['performer', 'tag', 'studio'];
+    const ADD_KIND_WORD = { performer: 'Performer', tag: 'Tag', studio: 'Studio' };
+    const WALL_FULL_ADD = `The wall is full at ${MAX_TILES}. Replace, or remove a tile.`;
+    const NOTHING_FOLLOWS = 'Nothing on the wall follows a source.';
 
-    // Roulette's choice: { performer: {id, name} | null, tag: ..., unplayed }.
-    function loadRouletteWant() {
+    // The panel's choice: { performer, tag, studio: {id, name} | null,
+    // unplayed }, kept from one visit to the next.
+    function loadAddWant() {
+        const none = { performer: null, tag: null, studio: null, unplayed: false };
         try {
             const w = JSON.parse(localStorage.getItem(ROULETTE_WANT_KEY) || '{}');
             const named = x => x && x.id ? { id: String(x.id), name: String(x.name || '') } : null;
-            return { performer: named(w.performer), tag: named(w.tag), unplayed: !!w.unplayed };
-        } catch { return { performer: null, tag: null, unplayed: false }; }
+            return { performer: named(w.performer), tag: named(w.tag), studio: named(w.studio), unplayed: !!w.unplayed };
+        } catch { return none; }
     }
 
-    function saveRouletteWant(w) {
+    function saveAddWant(w) {
         try { localStorage.setItem(ROULETTE_WANT_KEY, JSON.stringify(w)); } catch {}
     }
 
-    // The filter slot a roll's tiles move on through: random scenes, of the
-    // performer and/or tag when one is chosen, never played with Unplayed only.
-    function rouletteFilter(w) {
-        const f = {};
-        if (w.performer) f.performerId = w.performer.id;
-        if (w.tag) f.tagId = w.tag.id;
-        if (w.unplayed) f.c = [UNPLAYED_C];
-        return f;
+    // What new tiles follow: random scenes, of what is chosen, never
+    // played with Unplayed only.
+    function addItem(w) {
+        const filter = {};
+        for (const kind of ADD_KINDS) if (w[kind]) filter[MORE_OF_KEY[kind]] = w[kind].id;
+        if (w.unplayed) filter.c = [UNPLAYED_C];
+        return { type: 'filter', filter };
+    }
+    const cloneItem = item => ({ type: 'filter', filter: JSON.parse(JSON.stringify(item.filter)) });
+
+    function rememberWant(w) {
+        for (const kind of ADD_KINDS) if (w[kind]?.name) rememberName(kind, w[kind].id, w[kind].name);
     }
 
-    // "Anna tagged Outdoor", "Anna", "Outdoor", or "" for anything.
-    function wantLabel(w) {
-        const p = w.performer?.name, t = w.tag?.name;
-        return p && t ? `${p} tagged ${t}` : (p || t || '');
+    // The source in words without Unplayed only, or '' for any scene.
+    function sourceWords(item) {
+        const f = item.filter || {};
+        return filterName({ ...f, c: (f.c || []).filter(c => c !== UNPLAYED_C) });
+    }
+    const isUnplayed = item => (item.filter?.c || []).includes(UNPLAYED_C);
+
+    // "that follow Anna", "that play any unplayed scene": what a note says
+    // new tiles do. `one`: of a single tile.
+    function thatFollow(item, one) {
+        if (!sourceWords(item)) return `that play${one ? 's' : ''} any ${isUnplayed(item) ? 'unplayed ' : ''}scene`;
+        return `that follow${one ? 's' : ''} ${sourceLabel(item)}`;
     }
 
-    // Places a roll has (16 in all): after every entry for Add, after the
-    // pinned scenes and clips for Replace. Counted in the stored queue, not
-    // the tiles: an entry that found nothing has no tile but keeps a place.
-    function rouletteRoom(adding) {
-        const stored = getQueue();
-        return Math.max(0, MAX_TILES - (adding ? stored.length : stored.filter(it => fixedKeyOf(it) !== null).length));
+    // Why a search for new tiles found none (or, `more`, too few).
+    function noScenesWhy(item, more = false) {
+        const what = sourceWords(item);
+        return `No ${more ? 'more ' : ''}${isUnplayed(item) ? 'unplayed ' : ''}scenes${what ? ' of ' + what : ''} that aren't on the wall already.`;
     }
 
-    // mode 'replace' (default): the roll takes the place of every tile that
-    // moves on (filter, roulette and list tiles); pinned scenes and image
-    // clips stay. mode 'add': up to `count` more, as room allows (16 in all).
-    // Either way the new tiles skip scenes already on the wall. Returns why
-    // nothing came, or null.
-    async function loadRoulette(count, mode, want) {
-        const adding = mode === 'add';
-        const filter = rouletteFilter(want);
-        const item = { type: 'filter', filter };
-        if (want.performer?.name) rememberName('performer', want.performer.id, want.performer.name);
-        if (want.tag?.name) rememberName('tag', want.tag.id, want.tag.name);
-        const pinned = queue.filter(id => !filterBackedCells.has(id));
-        const n = Math.min(count, rouletteRoom(adding));
-        if (n <= 0) return 'The wall is full: 16 tiles. Remove one to add more.';
-        const ids = await resolveFilterScenes(item, n, new Set(adding ? queue : pinned), { strict: true });
-        if (!ids.length) {
-            const what = wantLabel(want);
-            const unplayed = want.unplayed ? 'unplayed ' : '';
-            return what ? `No ${unplayed}scenes of ${what} that aren't on the wall already.`
-                : `No ${unplayed}scenes that aren't on the wall already.`;
-        }
-        const slot = () => ({ type: 'filter', filter: JSON.parse(JSON.stringify(filter)) });
-        // The wall and the stored queue as they were, for Undo.
-        const wallBefore = queue.slice(), backedBefore = new Map(filterBackedCells);
-        let before = null, after = null;
-        const keep = change => items => {
-            before = JSON.stringify(items);
-            const next = change(items);
-            after = JSON.stringify(next);
-            return next;
-        };
-        let wrote;
-        if (adding) {
-            queue = [...queue, ...ids];
-            // Matching slots appended to config (RMW), so a reload brings
-            // them back and other clients see the change.
-            wrote = mutateConfigQueue(keep(items => {
-                const room = MAX_TILES - items.length;
-                for (let i = 0; i < Math.min(ids.length, room); i++) items.push(slot());
-                return items;
-            }));
-        } else {
-            for (const id of queue) if (filterBackedCells.has(id)) filterBackedCells.delete(id);
-            queue = [...pinned, ...ids];
-            wrote = mutateConfigQueue(keep(items => [...items.filter(it => fixedKeyOf(it) !== null), ...ids.map(slot)].slice(0, MAX_TILES)));
-        }
-        ids.forEach(id => filterBackedCells.set(id, item));
-        await loadSceneMeta(ids);
-        render();
-        showUndo(`${adding ? 'Added' : 'Rolled'} ${ids.length} tile${ids.length === 1 ? '' : 's'}.`, async () => {
-            const no = await undoStored(wrote, () => after, () => JSON.parse(before));
-            if (no) return no;
-            queue = wallBefore;
-            filterBackedCells.clear();
-            for (const [k, v] of backedBefore) filterBackedCells.set(k, v);
-            await loadSceneMeta(queue);
-            render();
-            return 'The wall is back as it was.';
+    // Room for new tiles: 16 in all, less every stored entry (one whose
+    // source finds nothing keeps its place, dark).
+    const addRoom = () => Math.max(0, MAX_TILES - getQueue().length);
+    // What Replace takes: every tile that follows a source, dark ones too.
+    const followingTiles = () => queue.filter(id => filterBackedCells.has(id) && !isImageKey(id));
+
+    // A write that did not land: the cache goes back to what it was, the
+    // wall to what is stored, and a note says so.
+    function unlessStored(wrote, cacheBefore, failedText, changedText) {
+        wrote.then(st => {
+            if (st === 'written') return;
+            if (st === 'failed') saveQueue(cacheBefore);
+            resyncFromCache();
+            showUndo(st === 'failed' ? failedText : changedText, null);
         });
+    }
+
+    // Add: `count` new tiles at the end of the wall, as room allows.
+    // Returns why none came, or null.
+    async function addTiles(count, want) {
+        const item = addItem(want);
+        rememberWant(want);
+        if (Math.min(count, addRoom()) <= 0) return WALL_FULL_ADD;
+        const found = await resolveFilterScenes(item, Math.min(count, addRoom()), new Set([...queue, ...pickedAhead()]), { strict: true });
+        const ids = found.filter(id => !queue.includes(id));
+        if (!ids.length) return noScenesWhy(item);
+        const done = { at: -1, k: 0, after: null };
+        const change = items => {
+            const k = Math.min(ids.length, MAX_TILES - items.length);
+            if (k <= 0) return null;
+            done.at = items.length;
+            done.k = k;
+            for (let i = 0; i < k; i++) items.push(cloneItem(item));
+            done.after = JSON.stringify(items);
+            return items;
+        };
+        const cacheBefore = getQueue();
+        const raw = change(getQueue());
+        if (!raw) return WALL_FULL_ADD;
+        const added = ids.slice(0, done.k);
+        saveQueue(raw);
+        const wrote = mutateConfigQueue(change);
+        queue = [...queue, ...added];
+        for (const id of added) filterBackedCells.set(id, item);
+        await loadSceneMeta(added);
+        render();
+        const one = added.length === 1;
+        showUndo(`Added ${one ? 'a tile' : added.length + ' tiles'} ${thatFollow(item, one)}.`, async () => {
+            const no = await undoStored(wrote, () => done.after, items => { items.splice(done.at, done.k); return items; });
+            if (no) return no;
+            if (added.every(id => queue.includes(id) && sameFilter(filterBackedCells.get(id), item))) {
+                queue = queue.filter(id => !added.includes(id));
+                for (const id of added) { filterBackedCells.delete(id); unmutedIds.delete(id); tileHistory.delete(id); }
+                render();
+            } else resyncFromCache();
+            return one ? 'The tile is off the wall again.' : 'The tiles are off the wall again.';
+        });
+        unlessStored(wrote, cacheBefore, `Stash did not answer, so the new tile${one ? ' is' : 's are'} not on the wall.`,
+            'The wall changed meanwhile, so nothing was added.');
         return null;
     }
 
-    // �"?�"? Menu panel �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
+    // Replace: each tile that follows a source follows this one now, in its
+    // place, with a new scene. Tiles that stay, and image clips, stay.
+    // Returns why none changed, or null.
+    async function replaceFollowing(want) {
+        const item = addItem(want);
+        rememberWant(want);
+        const olds = followingTiles();
+        if (!olds.length) return NOTHING_FOLLOWS;
+        const found = await resolveFilterScenes(item, olds.length, new Set([...queue, ...pickedAhead()]), { strict: true });
+        const ids = found.filter(id => !queue.includes(id));
+        if (!ids.length) return noScenesWhy(item);
+        // The tiles still up and following, as many as there are scenes.
+        const pairs = [];
+        for (const old of olds) {
+            if (pairs.length === ids.length) break;
+            if (queue.includes(old) && filterBackedCells.has(old) && !advancing.has(old)) {
+                pairs.push({ old, neu: ids[pairs.length], was: filterBackedCells.get(old) });
+            }
+        }
+        if (!pairs.length) return 'The wall changed meanwhile. Try again.';
+        // Their stored slots, every one found before any is written over.
+        const refs = pairs.map(p => slotRefOf(p.old));
+        const done = { was: [], after: null };
+        const change = items => {
+            done.was = [];
+            for (const r of refs) {
+                const k = slotIndexFor(items, r.id, r.filterItem, r.rank);
+                if (k >= 0 && !done.was.some(([j]) => j === k)) done.was.push([k, items[k]]);
+            }
+            if (!done.was.length) return null;
+            for (const [k] of done.was) items[k] = cloneItem(item);
+            done.after = JSON.stringify(items);
+            return items;
+        };
+        const cacheBefore = getQueue();
+        const raw = change(getQueue());
+        if (raw) saveQueue(raw);
+        const wrote = mutateConfigQueue(change);
+        for (const p of pairs) {
+            retile(p.old, p.neu, false);
+            filterBackedCells.set(p.neu, item);
+            tileHistory.delete(p.neu);
+        }
+        await loadSceneMeta(pairs.map(p => p.neu));
+        render();
+        const k = pairs.length, one = k === 1;
+        const text = k === olds.length
+            ? `Replaced ${one ? 'a tile' : k + ' tiles'}. ${one ? 'It' : 'They'} ${thatFollow(item, one).replace(/^that /, '')} now.`
+            : `Replaced ${k} of ${olds.length} tiles.` + (ids.length < olds.length ? ' ' + noScenesWhy(item, true) : '');
+        showUndo(text, async () => {
+            const no = await undoStored(wrote, () => done.after, items => { for (const [j, v] of done.was) items[j] = v; return items; });
+            if (no) return no;
+            const back = pairs.filter(p => queue.includes(p.neu) && !queue.includes(p.old) && sameFilter(filterBackedCells.get(p.neu), item));
+            for (const p of back) {
+                retile(p.neu, p.old, false);
+                filterBackedCells.set(p.old, p.was);
+                tileHistory.delete(p.old);
+            }
+            if (back.length === pairs.length) {
+                await loadSceneMeta(back.map(p => p.old));
+                render();
+            } else resyncFromCache();
+            return one ? 'The tile is back as it was.' : 'The tiles are back as they were.';
+        });
+        unlessStored(wrote, cacheBefore, 'Stash did not answer, so the tiles follow what they did.',
+            'The wall changed meanwhile, so nothing was replaced.');
+        return null;
+    }
 
-    function openMenuPanel() {
-        if (document.getElementById('mv-menu-panel')) { closeMenuPanel(); return; }
+    // One search for performers, tags and studios together, ranked as
+    // Stash's own pickers rank: names that start with what's typed first,
+    // then by how many scenes they have.
+    const PICK_SHOWN = 8;
+    async function searchSources(q) {
+        const res = await fetch('/graphql', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                query: 'query($f: FindFilterType) {'
+                    + ' findPerformers(filter: $f) { performers { id name disambiguation scene_count } }'
+                    + ' findTags(filter: $f) { tags { id name scene_count } }'
+                    + ' findStudios(filter: $f) { studios { id name scene_count } } }',
+                variables: { f: { q, per_page: 25, sort: 'scenes_count', direction: 'DESC' } }
+            })
+        });
+        const d = (await res.json())?.data || {};
+        const all = [
+            ...(d.findPerformers?.performers || []).map(it => ({ ...it, kind: 'performer' })),
+            ...(d.findTags?.tags || []).map(it => ({ ...it, kind: 'tag' })),
+            ...(d.findStudios?.studios || []).map(it => ({ ...it, kind: 'studio' })),
+        ];
+        const lq = q.trim().toLowerCase();
+        const rank = it => {
+            const n = it.name.toLowerCase();
+            return n === lq ? 0 : n.startsWith(lq) ? 1 : n.split(/\s+/).some(w => w.startsWith(lq)) ? 2 : 3;
+        };
+        return all.map(it => ({ it, r: lq ? rank(it) : 0 }))
+            .sort((a, b) => a.r - b.r || (b.it.scene_count || 0) - (a.it.scene_count || 0))
+            .slice(0, PICK_SHOWN).map(x => x.it);
+    }
 
-        const savedCount = parseInt(localStorage.getItem(ROULETTE_COUNT_KEY) || '4');
+    // The Follow field: what is chosen as chips (one performer, one tag,
+    // one studio; a new one of a kind takes the old one's place), and the
+    // search under them. Empty, the tiles play any scene. With `onPick`, a
+    // pick goes there instead of becoming a chip (a dark tile's More of).
+    function makeSourcePicker(want, onChange, onPick = null) {
+        const wrap = document.createElement('div');
+        wrap.className = 'mv-pick';
+        const chips = document.createElement('div');
+        chips.className = 'mv-pick-chips';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'mv-pick-input';
+        input.spellcheck = false;
+        input.autocomplete = 'off';
+        input.setAttribute('aria-label', 'Follow a performer, tag or studio');
+        const list = document.createElement('div');
+        list.className = 'mv-pick-list';
+        let timer = 0, asked = 0, active = -1, shown = [];
 
-        const panel = document.createElement('div');
-        panel.id = 'mv-menu-panel';
+        const chipWords = (kind, v) => kind === 'performer' ? v.name : `${ADD_KIND_WORD[kind]}: ${v.name}`;
+        const paintChips = () => {
+            chips.replaceChildren();
+            for (const kind of ADD_KINDS) {
+                const v = want[kind];
+                if (!v) continue;
+                const chip = document.createElement('div');
+                chip.className = 'mv-pick-chip';
+                chip.dataset.kind = kind;
+                const name = document.createElement('span');
+                name.className = 'mv-pick-name';
+                name.textContent = name.title = chipWords(kind, v);
+                const clear = document.createElement('button');
+                clear.type = 'button';
+                clear.className = 'mv-pick-clear';
+                clear.innerHTML = ICON_REMOVE;
+                clear.title = 'Remove';
+                clear.setAttribute('aria-label', `Remove ${chipWords(kind, v)}`);
+                clear.addEventListener('click', () => { want[kind] = null; paintChips(); onChange(); input.focus(); });
+                chip.append(name, clear);
+                chips.appendChild(chip);
+            }
+            chips.hidden = !chips.childElementCount;
+            input.placeholder = chips.childElementCount ? 'And a performer, tag or studio...' : 'Performer, tag or studio...';
+        };
+        const close = () => { list.classList.remove('is-open'); input.setAttribute('aria-expanded', 'false'); };
+        const choose = it => {
+            input.value = '';
+            shown = [];
+            active = -1;
+            close();
+            if (onPick) { onPick(it); return; }
+            want[it.kind] = { id: String(it.id), name: it.name };
+            paintChips();
+            onChange();
+        };
+        const paint = () => {
+            list.replaceChildren();
+            shown.forEach((it, i) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'mv-pick-item' + (i === active ? ' is-active' : '');
+                const nm = document.createElement('span');
+                nm.className = 'mv-pick-item-name';
+                nm.textContent = it.name + (it.disambiguation ? ` (${it.disambiguation})` : '');
+                const kd = document.createElement('span');
+                kd.className = 'mv-pick-kind';
+                kd.textContent = ADD_KIND_WORD[it.kind];
+                const ct = document.createElement('span');
+                ct.className = 'mv-pick-count';
+                ct.textContent = it.scene_count;
+                b.append(nm, kd, ct);
+                // mousedown, so it lands before the field's blur closes the list.
+                b.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); choose(it); });
+                list.appendChild(b);
+            });
+            const open = shown.length > 0 && document.activeElement === input;
+            list.classList.toggle('is-open', open);
+            input.setAttribute('aria-expanded', String(open));
+        };
+        const search = () => {
+            const n = ++asked;
+            searchSources(input.value).then(items => {
+                if (n !== asked) return;
+                shown = items;
+                active = items.length ? 0 : -1;
+                paint();
+            }).catch(() => {});
+        };
+        input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 200); });
+        // The list opens on a press or on typing, not when the panel
+        // focuses the field, so it never covers the buttons unasked.
+        input.addEventListener('click', () => { if (!list.classList.contains('is-open')) search(); });
+        input.addEventListener('blur', close);
+        input.addEventListener('keydown', e => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!list.classList.contains('is-open')) { search(); return; }
+                if (!shown.length) return;
+                active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
+                paint();
+            } else if (e.key === 'Enter' && shown[active] && list.classList.contains('is-open')) {
+                e.preventDefault();
+                choose(shown[active]);
+            } else if (e.key === 'Escape' && list.classList.contains('is-open')) {
+                e.stopPropagation();
+                close();
+            } else if (e.key === 'Backspace' && !input.value) {
+                const last = [...ADD_KINDS].reverse().find(kind => want[kind]);
+                if (last) { want[last] = null; paintChips(); onChange(); }
+            }
+        });
+        paintChips();
+        wrap.append(chips, input, list);
+        return wrap;
+    }
 
-        const rouletteSection = document.createElement('div');
-        rouletteSection.className = 'mv-menu-section';
-
+    // The panel itself: `inline` on the empty wall, else in #mv-menu-panel.
+    // `_mvPaint` brings its counts up to date; render() calls it.
+    function buildAddPanel(inline) {
+        const section = document.createElement('div');
+        section.className = 'mv-menu-section mv-add' + (inline ? ' mv-add--inline' : '');
+        const head = document.createElement('div');
+        head.className = 'mv-add-head';
         const heading = document.createElement('span');
         heading.className = 'mv-menu-heading';
-        heading.textContent = 'Roulette';
+        heading.textContent = 'Add tiles';
+        const fill = document.createElement('span');
+        fill.className = 'mv-add-fill';
+        head.append(heading, fill);
 
-        const sliderRow = document.createElement('div');
-        sliderRow.className = 'mv-menu-slider-row';
+        const want = loadAddWant();
+        const followLabel = document.createElement('span');
+        followLabel.className = 'mv-add-label';
+        followLabel.textContent = 'Follow';
+        const picker = makeSourcePicker(want, () => { saveAddWant(want); quiet(); paint(); });
 
-        const countDisplay = document.createElement('span');
-        countDisplay.className = 'mv-menu-count';
-        countDisplay.textContent = savedCount;
-
-        const slider = document.createElement('input');
-        slider.type = 'range';
-        slider.className = 'mv-menu-slider';
-        slider.min = 1;
-        slider.max = 16;
-        slider.value = savedCount;
-        slider.addEventListener('input', () => { countDisplay.textContent = slider.value; });
-
-        sliderRow.append(countDisplay, slider);
-
-        // What to roll: a performer and/or a tag (any when empty), and
-        // whether only scenes never played.
-        const want = loadRouletteWant();
-        const performerPick = makeEntityPicker('performer', want.performer, v => { want.performer = v; saveRouletteWant(want); });
-        const tagPick = makeEntityPicker('tag', want.tag, v => { want.tag = v; saveRouletteWant(want); });
         const unplayedRow = document.createElement('label');
         unplayedRow.className = 'mv-menu-check';
         const unplayedBox = document.createElement('input');
         unplayedBox.type = 'checkbox';
         unplayedBox.className = 'mv-toggle';
         unplayedBox.checked = want.unplayed;
-        unplayedBox.addEventListener('change', () => { want.unplayed = unplayedBox.checked; saveRouletteWant(want); });
+        unplayedBox.addEventListener('change', () => { want.unplayed = unplayedBox.checked; saveAddWant(want); quiet(); });
         const unplayedText = document.createElement('span');
         unplayedText.textContent = 'Unplayed only';
         unplayedRow.append(unplayedText, unplayedBox);
 
-        // Replace / Add mode toggle.
-        let rollMode = localStorage.getItem(ROULETTE_MODE_KEY) === 'add' ? 'add' : 'replace';
-        const modeRow = document.createElement('div');
-        modeRow.className = 'mv-menu-mode';
+        // How many: 1 up to the room left.
+        let count = Math.min(MAX_TILES, Math.max(1, parseInt(localStorage.getItem(ROULETTE_COUNT_KEY) || '4', 10) || 4));
+        const tilesRow = document.createElement('div');
+        tilesRow.className = 'mv-add-tiles';
+        const tilesWord = document.createElement('span');
+        tilesWord.className = 'mv-add-label';
+        tilesWord.textContent = 'Tiles';
+        const step = (text, label, by) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'mv-add-step';
+            b.textContent = text;
+            b.title = label;
+            b.setAttribute('aria-label', label);
+            b.addEventListener('click', () => {
+                count = Math.max(1, Math.min(addRoom() || MAX_TILES, shownCount() + by));
+                try { localStorage.setItem(ROULETTE_COUNT_KEY, String(count)); } catch {}
+                quiet();
+                paint();
+            });
+            return b;
+        };
+        const minus = step('−', 'Fewer tiles', -1);
+        const plus = step('+', 'More tiles', 1);
+        const countEl = document.createElement('span');
+        countEl.className = 'mv-menu-count';
+        countEl.setAttribute('aria-live', 'polite');
+        const roomEl = document.createElement('span');
+        roomEl.className = 'mv-add-room';
+        tilesRow.append(tilesWord, minus, countEl, plus, roomEl);
+
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'mv-menu-roll-btn mv-add-go';
+        const fullEl = document.createElement('div');
+        fullEl.className = 'mv-add-full';
+        fullEl.textContent = WALL_FULL_ADD;
+        const replaceBtn = document.createElement('button');
+        replaceBtn.type = 'button';
+        replaceBtn.className = 'mv-add-replace';
         const hint = document.createElement('div');
         hint.className = 'mv-menu-hint';
-        const modeBtns = {};
+        hint.setAttribute('role', 'status');
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'mv-add-clear';
+        clearBtn.textContent = 'Clear the wall';
+        clearBtn.title = 'Take every tile off the wall, with Undo';
+        clearBtn.addEventListener('click', () => { closeMenuPanel(); clearWall(); });
 
-        const rollBtn = document.createElement('button');
-        rollBtn.className = 'mv-menu-roll-btn';
-        rollBtn.textContent = 'Roll';
-        rollBtn.addEventListener('click', async () => {
-            const count = parseInt(slider.value);
-            localStorage.setItem(ROULETTE_COUNT_KEY, count);
-            rollBtn.disabled = true;
-            rollBtn.textContent = 'Rolling…';
-            let note = null;
-            try { note = await loadRoulette(count, rollMode, want); }
-            catch { note = 'Stash did not answer. Try again.'; }
-            if (!note) { closeMenuPanel(); return; }
-            rollBtn.disabled = false;
-            rollBtn.textContent = 'Roll';
-            hint.textContent = note;
-            hint.classList.add('is-note');
-        });
-
-        const applyMode = m => {
-            rollMode = m;
-            localStorage.setItem(ROULETTE_MODE_KEY, m);
-            modeBtns.replace.classList.toggle('active', m === 'replace');
-            modeBtns.add.classList.toggle('active', m === 'add');
-            hint.classList.remove('is-note');
-            // Cap the slider at the room there is: 16 in all, less what
-            // stays (everything for Add; pinned scenes and clips for Replace).
-            const pinned = queue.filter(id => !filterBackedCells.has(id)).length;
-            const spare = rouletteRoom(m === 'add');
-            slider.max = Math.max(1, spare);
-            slider.disabled = rollBtn.disabled = spare <= 0;
-            if (parseInt(slider.value) > spare) slider.value = String(Math.max(1, spare));
-            if (m === 'add') {
-                hint.textContent = spare <= 0
-                    ? 'The wall is full: 16 tiles. Remove one to add more.'
-                    : `Adds moving tiles. Room for ${spare} more.`;
-            } else {
-                hint.textContent = spare <= 0
-                    ? 'The wall is all your picks (16). Remove one to roll.'
-                    : pinned
-                        ? `Replaces the moving tiles. Your ${pinned} pick${pinned === 1 ? ' stays' : 's stay'}.`
-                        : 'Replaces the moving tiles.';
-            }
-            countDisplay.textContent = slider.value;
+        let busy = null;
+        const shownCount = () => { const room = addRoom(); return room > 0 ? Math.max(1, Math.min(count, room)) : count; };
+        const quiet = () => { hint.textContent = ''; hint.classList.remove('is-note'); };
+        // Hovering or focusing Replace outlines the tiles it takes.
+        const outline = on => {
+            for (const cell of document.querySelectorAll('#mv-grid > .mv-cell--replacing')) cell.classList.remove('mv-cell--replacing');
+            if (on && !isOff(replaceBtn)) for (const id of followingTiles()) cellFor(id)?.classList.add('mv-cell--replacing');
         };
-        [['replace', 'Replace'], ['add', 'Add']].forEach(([m, label]) => {
-            const b = document.createElement('button');
-            b.className = 'mv-menu-mode-btn';
-            b.textContent = label;
-            b.addEventListener('click', () => applyMode(m));
-            modeBtns[m] = b;
-            modeRow.appendChild(b);
+        const paint = () => {
+            const stored = getQueue().length, room = addRoom(), empty = !queue.length && !stored, n = shownCount();
+            const m = followingTiles().length;
+            fill.textContent = `${stored} of ${MAX_TILES}`;
+            countEl.textContent = n;
+            minus.disabled = room <= 0 || n <= 1;
+            plus.disabled = room <= 0 || n >= room;
+            roomEl.textContent = room > 0 ? `room for ${room}` : 'no room';
+            addBtn.hidden = room <= 0;
+            fullEl.hidden = room > 0;
+            addBtn.disabled = !!busy;
+            addBtn.textContent = busy === 'add' ? (empty ? 'Starting…' : 'Adding…')
+                : `${empty ? 'Play' : 'Add'} ${n} tile${n === 1 ? '' : 's'}`;
+            replaceBtn.hidden = clearBtn.hidden = empty;
+            replaceBtn.textContent = busy === 'replace' ? 'Replacing…'
+                : m ? `Replace ${m} following tile${m === 1 ? '' : 's'}` : 'Replace following tiles';
+            setOff(replaceBtn, !m, NOTHING_FOLLOWS, `Each tile that follows a source follows this instead. Tiles that stay are left as they are.`);
+            if (!m) outline(false);
+        };
+        const go = async kind => {
+            if (busy) return;
+            busy = kind;
+            quiet();
+            paint();
+            let why = null;
+            try { why = kind === 'add' ? await addTiles(shownCount(), want) : await replaceFollowing(want); }
+            catch { why = 'Stash did not answer. Try again.'; }
+            busy = null;
+            outline(false);
+            if (!why && !inline) { closeMenuPanel(); return; }
+            if (why) { hint.textContent = why; hint.classList.add('is-note'); }
+            paint();
+        };
+        addBtn.addEventListener('click', () => go('add'));
+        replaceBtn.addEventListener('click', () => {
+            if (isOff(replaceBtn)) showHint(replaceBtn, NOTHING_FOLLOWS);
+            else go('replace');
         });
-        applyMode(rollMode);
+        replaceBtn.addEventListener('pointerenter', () => outline(true));
+        replaceBtn.addEventListener('pointerleave', () => outline(false));
+        replaceBtn.addEventListener('focus', () => outline(true));
+        replaceBtn.addEventListener('blur', () => outline(false));
 
-        rouletteSection.append(heading, sliderRow, performerPick, tagPick, unplayedRow, modeRow, hint, rollBtn);
-        panel.appendChild(rouletteSection);
+        const buttons = document.createElement('div');
+        buttons.className = 'mv-add-buttons';
+        buttons.append(addBtn, fullEl, replaceBtn);
+        section.append(head, followLabel, picker, unplayedRow, tilesRow, buttons, hint, clearBtn);
+        section._mvPaint = paint;
+        paint();
+        return section;
+    }
+
+    // ── Menu panel ──────────────────────────────────────────────────────
+
+    // + Add in the top bar. On the empty wall, whose panel shows already,
+    // it goes to that panel's search instead.
+    function openMenuPanel() {
+        if (closeMenuPanel()) return;
+        const btn = document.getElementById('mv-roulette-btn');
+        const inline = document.querySelector('#mv-empty-add .mv-pick-input');
+        if (inline && !queue.length) { inline.focus(); return; }
+        const panel = document.createElement('div');
+        panel.id = 'mv-menu-panel';
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Add tiles');
+        const section = buildAddPanel(false);
+        panel.appendChild(section);
+        panel._mvPaint = section._mvPaint;
         if (asSheet()) panel.classList.add('mv-sheet');
         document.body.appendChild(panel);
-
+        // Under the button, kept on screen.
+        if (!asSheet() && btn) {
+            const r = btn.getBoundingClientRect();
+            panel.style.top = Math.round(r.bottom + 6) + 'px';
+            panel.style.right = 'auto';
+            panel.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - panel.offsetWidth - 8, r.left))) + 'px';
+            panel.querySelector('.mv-pick-input')?.focus();
+        }
+        btn?.setAttribute('aria-expanded', 'true');
         setTimeout(() => {
             document.addEventListener('mousedown', onMenuOutsideClick);
         }, 0);
     }
 
-    // A search box for a performer or a tag, as Stash's own pickers: names
-    // that start with what's typed first, then by how many scenes they have.
-    // Chosen, it shows as a chip with a clear button. `onChange(null)` clears.
-    const PICK_SHOWN = 8;
-    async function searchEntities(kind, q) {
-        const field = kind === 'performer' ? 'findPerformers' : 'findTags';
-        const list = kind === 'performer' ? 'performers' : 'tags';
-        const extra = kind === 'performer' ? 'disambiguation' : '';
-        const res = await fetch('/graphql', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                query: `query($f: FindFilterType) { ${field}(filter: $f) { ${list} { id name scene_count ${extra} } } }`,
-                variables: { f: { q, per_page: 25, sort: 'scenes_count', direction: 'DESC' } }
-            })
-        });
-        const data = await res.json();
-        const items = data?.data?.[field]?.[list] || [];
-        const lq = q.trim().toLowerCase();
-        const rank = it => {
-            const n = it.name.toLowerCase();
-            return n === lq ? 0 : n.startsWith(lq) ? 1 : n.split(/\s+/).some(w => w.startsWith(lq)) ? 2 : 3;
-        };
-        return items.map((it, i) => ({ it, r: lq ? rank(it) : 0, i }))
-            .sort((a, b) => a.r - b.r || a.i - b.i)
-            .slice(0, PICK_SHOWN).map(x => x.it);
-    }
-
-    function makeEntityPicker(kind, chosen, onChange) {
-        const wrap = document.createElement('div');
-        wrap.className = 'mv-pick';
-        const anyText = kind === 'performer' ? 'Any performer' : 'Any tag';
-        let timer = 0, asked = 0, active = -1, shown = [];
-
-        const showChip = v => {
-            wrap.innerHTML = '';
-            const chip = document.createElement('div');
-            chip.className = 'mv-pick-chip';
-            const name = document.createElement('span');
-            name.className = 'mv-pick-name';
-            name.textContent = v.name;
-            name.title = v.name;
-            const clear = document.createElement('button');
-            clear.className = 'mv-pick-clear';
-            clear.innerHTML = ICON_REMOVE;
-            clear.title = kind === 'performer' ? 'Any performer' : 'Any tag';
-            clear.addEventListener('click', () => { onChange(null); showInput(true); });
-            chip.append(name, clear);
-            wrap.appendChild(chip);
-        };
-
-        const showInput = focus => {
-            wrap.innerHTML = '';
-            const input = document.createElement('input');
-            input.type = 'text';
-            input.className = 'mv-pick-input';
-            input.placeholder = anyText;
-            input.spellcheck = false;
-            input.autocomplete = 'off';
-            const list = document.createElement('div');
-            list.className = 'mv-pick-list';
-            const choose = v => { onChange(v); showChip(v); };
-            const paint = () => {
-                list.innerHTML = '';
-                shown.forEach((it, i) => {
-                    const b = document.createElement('button');
-                    b.className = 'mv-pick-item' + (i === active ? ' is-active' : '');
-                    const nm = document.createElement('span');
-                    nm.textContent = it.name + (it.disambiguation ? ` (${it.disambiguation})` : '');
-                    const ct = document.createElement('span');
-                    ct.className = 'mv-pick-count';
-                    ct.textContent = it.scene_count;
-                    b.append(nm, ct);
-                    // mousedown, so it lands before the input's blur closes the list.
-                    b.addEventListener('mousedown', e => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        choose({ id: String(it.id), name: it.name });
-                    });
-                    list.appendChild(b);
-                });
-                list.classList.toggle('is-open', shown.length > 0 && document.activeElement === input);
-            };
-            const search = () => {
-                const n = ++asked;
-                searchEntities(kind, input.value).then(items => {
-                    if (n !== asked) return;
-                    shown = items;
-                    active = items.length ? 0 : -1;
-                    paint();
-                }).catch(() => {});
-            };
-            input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 200); });
-            input.addEventListener('focus', search);
-            input.addEventListener('blur', () => list.classList.remove('is-open'));
-            input.addEventListener('keydown', e => {
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    if (!shown.length) return;
-                    active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
-                    paint();
-                } else if (e.key === 'Enter' && shown[active]) {
-                    e.preventDefault();
-                    choose({ id: String(shown[active].id), name: shown[active].name });
-                } else if (e.key === 'Escape') {
-                    list.classList.remove('is-open');
-                }
-            });
-            wrap.append(input, list);
-            if (focus) input.focus();
-        };
-
-        if (chosen) showChip(chosen); else showInput(false);
-        return wrap;
+    // The empty wall's own Add panel: up while the wall is empty.
+    function mountEmptyAdd(on) {
+        const host = document.getElementById('mv-empty-add');
+        if (!host) return;
+        if (!on) { if (host.firstChild) host.replaceChildren(); return; }
+        if (host.firstChild) host.firstChild._mvPaint?.();
+        else host.appendChild(buildAddPanel(true));
     }
 
     function closeMenuPanel() {
-        document.getElementById('mv-menu-panel')?.remove();
         document.removeEventListener('mousedown', onMenuOutsideClick);
+        for (const cell of document.querySelectorAll('#mv-grid > .mv-cell--replacing')) cell.classList.remove('mv-cell--replacing');
+        const panel = document.getElementById('mv-menu-panel');
+        if (!panel) return false;
+        panel.remove();
+        document.getElementById('mv-roulette-btn')?.setAttribute('aria-expanded', 'false');
+        return true;
     }
 
     function onMenuOutsideClick(e) {
@@ -5979,6 +6258,7 @@
             if (e.key === 'Escape' && closeOverflow()) { document.getElementById('mv-overflow-btn')?.focus(); return; }
             if (e.key === 'Escape' && document.getElementById('mv-cell-menu')) { closeCellMenu(); return; }
             if (e.key === 'Escape' && closeAutoMenu()) { document.getElementById('mv-auto-btn')?.focus(); return; }
+            if (e.key === 'Escape' && closeMenuPanel()) { document.getElementById('mv-roulette-btn')?.focus(); return; }
             const tag = e.target.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
             const binding = normalizeKey(e.key);

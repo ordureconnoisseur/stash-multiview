@@ -46,23 +46,23 @@ The wall holds up to **16 tiles** (your picks and moving tiles together).
 
 ### Moving Tiles
 
-The scenes you add one by one are **your picks**: they stay on the wall until you take them off. A **moving tile** follows a search instead. When the player opens it picks a scene matching that search, and when the scene ends it goes on to another, so it keeps a stream from that search running next to your picks. Tiles from a search, from **Play this list**, from **Roulette** and from **More of** are all moving tiles.
+The scenes you add one by one are **your picks**: they stay on the wall until you take them off. A **moving tile** follows a search instead. When the player opens it picks a scene matching that search, and when the scene ends it goes on to another, so it keeps a stream from that search running next to your picks. Tiles from a search, from **Play this list**, from **+ Add** and from **More of** are all moving tiles.
 
 A moving tile's label says what it follows, with the scene's title under it in smaller type:
 
 | Label | Follows |
 |---|---|
-| The performer's name, **Tag: Outdoor**, or **Studio:** and the studio's name | A search for a performer, tag or studio (from **+** in Picking Mode, **More of** or **Roulette**) |
+| The performer's name, **Tag: Outdoor**, or **Studio:** and the studio's name | A search for a performer, tag or studio (from **+** in Picking Mode, **More of** or **+ Add**) |
 | **Search: beach** | A search by text |
 | **Rating over 4 stars** | A filter from a list in Stash, in words |
-| **Any scene** | **Roulette** with no performer or tag picked |
+| **Any scene** | **+ Add** with nothing picked to follow |
 | **Tag: Outdoor, newest first, 21 of 140** | **Play this list**: the list, its sort, and where this tile's scene is in it |
 
 **, unplayed** ends the label when the tile plays only scenes you haven't played. A search with more in it shows its first two parts, as in **Tag: Outdoor · Search: beach**, then a count of the rest (**+2**). Performer, tag and studio names are fetched together in one request and remembered in your browser.
 
 A list remembers its place in your browser: open the wall again and its tiles go on from there. Sent again with **Play this list**, it starts from the page you sent it from.
 
-If what a tile follows finds nothing, or every match is already on another tile, the tile stays, dark, and says so, with **Try again** and **Remove**.
+If what a tile follows finds nothing, or every match is already on another tile, the tile stays, dark, and says so, with **More of** and **Remove**. **More of** opens a search for performers, tags and studios, as in the Add panel: pick one and the tile follows it instead, with **Undo**. When Stash did not answer, the tile has **Try again** as well.
 
 To add a moving tile from a search: enable Picking Mode, apply your search in Stash, then click the **+** next to the filter icon in the toolbar. The button is only visible while Picking Mode is active.
 
@@ -71,22 +71,24 @@ To add a moving tile from a search: enable Picking Mode, apply your search in St
 On the scenes list, and on the Scenes tab of a performer, studio, tag or group, a **Multiview** button (the Multiview mark with a play triangle for one of its tiles, and its name; on a phone, the mark alone) sits right after the Picking Mode toggle. Its tooltip says what it will do: **Play this list in Multiview (replaces the tiles on the wall)**, or **Play 3 ticked scenes in Multiview (replaces the tiles on the wall)** when scenes are ticked. It opens the player on what you are looking at, with or without Picking Mode:
 
 - **Scenes ticked** with Stash's checkboxes go on the wall as your picks, up to 16. The button shows how many.
-- **Nothing ticked**: the wall gets as many moving tiles as Roulette's count, playing this list in its own order (your search, filters and sort, even a random sort), starting with the first scene on the page you are on. Each tile that moves on takes the next scene down the list, and at the end it goes round to the top. Their label is the list's name and sort, as in **List: Outdoor, newest first**.
+- **Nothing ticked**: the wall gets as many moving tiles as the Add panel's count, playing this list in its own order (your search, filters and sort, even a random sort), starting with the first scene on the page you are on. Each tile that moves on takes the next scene down the list, and at the end it goes round to the top. Their label is the list's name and sort, as in **List: Outdoor, newest first**.
 
 It **replaces** the tiles on the wall. A note at the bottom right, next to the launcher, says how many tiles it replaced, with **Undo** to put them back. Undo leaves the wall alone if it has changed since (a tile removed in the player, say). If the browser blocks the player's new tab, the note has an **Open Multiview** link instead.
 
-### Roulette Mode
+### Adding Tiles
 
-In the player, click the **dice button** in the top bar (left of Settings) to open the roulette menu. Use the slider to choose how many tiles to roll, then click **Roll**.
+In the player, **+ Add** in the top bar opens the Add panel. On an empty wall the panel is in the middle of the screen instead.
 
-- **Performer** and **Tag**: type to search, as in Stash's own pickers, and pick one to roll only their scenes. Pick both for a performer's scenes with that tag. Leave them empty for any scene; the **×** on a chosen one clears it.
+- **Follow**: one search box for performers, tags and studios. Type a few letters and pick one from the list, which says whether each is a performer, tag or studio and how many scenes it has. You can pick one of each, say a performer and a tag, for that performer's scenes with the tag. The **×** on a chosen one takes it off. Pick nothing and the tiles play any scene.
 - **Unplayed only**: only scenes with a play count of 0.
-- **Replace** swaps out every moving tile for the roll. Your picks and image clips stay, so the slider goes up to the room they leave.
-- **Add** keeps the wall and adds the roll, up to 16 tiles.
+- **Tiles**: how many to add, with **−** and **+**. The panel says how many tiles the wall has (**9 of 16**) and how many more fit.
+- **Add 4 tiles** puts that many new moving tiles at the end of the wall. On an empty wall it says **Play 4 tiles**. When the wall is full it says so instead.
+- **Replace 3 following tiles** makes every moving tile follow what you picked, each in its own place. Your picks and image clips stay as they are. Point at the button to see which tiles it changes. It is greyed out while no tile follows anything. If there are fewer new scenes than moving tiles, the rest keep what they follow and the note says how many changed.
+- **Clear the wall** takes every tile off, with **Undo**.
 
-The menu remembers the count, the performer, the tag, Unplayed only and Replace or Add. If nothing matches (say every unplayed scene is already on the wall), it stays open and says so.
+The panel remembers the count and what you picked. If nothing matches (say every unplayed scene is already on the wall), it stays open and says so.
 
-Roulette tiles are moving tiles. Each is labelled with the performer or tag you picked, or **Any scene** (with **unplayed** when Unplayed only is on), and goes on to a fresh scene of the same kind when the current one ends, with no repeats. **Undo** in the note at the bottom puts the wall back as it was before the roll.
+The new tiles are moving tiles. Each is labelled with what it follows, or **Any scene** (with **unplayed** when Unplayed only is on), and goes on to a fresh scene of the same kind when the current one ends, with no repeats. **Undo** in the note at the bottom takes added tiles off again, or puts replaced ones back as they were.
 
 ### Scene Detail Page
 
@@ -128,9 +130,9 @@ The wall is shared across tabs — changes on one tab are immediately reflected 
 | Focus button (top bar) | Toggle Focus Mode (justified layout, hidden UI) |
 | **Next all** button (top bar) | Move every moving tile on to its next scene at once (see [Next all](#next-all)) |
 | **Auto** button (top bar) | Off, 30s, 1m, 2m or 5m (see [Auto](#auto)). Always shows the setting: `Auto off`, `Auto 1m` |
-| Dice button (top bar) | Open roulette: roll N random tiles, of a performer or tag if you like |
+| **+ Add** (top bar) | Add tiles that follow a performer, tag or studio, or make the moving tiles follow one (see [Adding Tiles](#adding-tiles)) |
 | Settings (top bar) | Quality and display preferences |
-| **Undo** (note at the bottom) | Undo the last ✕, swap, roll, Next all or O All (see [Undo](#undo)) |
+| **Undo** (note at the bottom) | Undo the last ✕, swap, Add, Replace, Next all or O All (see [Undo](#undo)) |
 | `F` key | Toggle Focus Mode |
 | `A` / `B` keys | Mark the loop start / end on the tile under the cursor |
 | `L` key | Clear the loop on the tile under the cursor |
@@ -143,7 +145,7 @@ The tile with active audio is highlighted with an orange outline.
 
 On a touch screen each tile shows its label, and a tap brings up the rest of its controls; tap again to use one. They fade after 3 seconds, or tap the picture to put them away. A tile narrower than 200 pixels keeps only **⋯** and the volume button in its row; its **O** and loop are at the top of its menu, and **Remove tile** is at the foot of every tile's menu.
 
-On a phone the top bar keeps the dice, **Auto** and **⋯**. **⋯** holds the rest: Pause all, Mute all, Next all, O all, Focus, Full screen (where the browser allows it), Settings and **Clear the wall**, which takes every tile off with **Undo** for a few seconds. Menus open from the bottom of the screen.
+On a phone the top bar keeps **+ Add**, **Auto** and **⋯**. **⋯** holds the rest: Pause all, Mute all, Next all, O all, Focus, Full screen (where the browser allows it), Settings and **Clear the wall**, which takes every tile off with **Undo** for a few seconds. Menus open from the bottom of the screen.
 
 To rearrange tiles, press and hold one until it lifts, then drag it onto another.
 
@@ -238,11 +240,12 @@ A thin white line along the top of each moving tile fills up as its turn runs ou
 
 ### Undo
 
-After you take a tile off with **✕**, swap two by dragging, **Roll**, **Next all** or press **O All**, a note at the bottom says what happened, with **Undo**, for about 6 seconds. Pointing at the note keeps it there. Only the latest of these can be undone: a new one takes the note's place.
+After you take a tile off with **✕**, swap two by dragging, **Add** or **Replace** tiles, press **Next all** or **O All**, a note at the bottom says what happened, with **Undo**, for about 6 seconds. Pointing at the note keeps it there. Only the latest of these can be undone: a new one takes the note's place.
 
 - **✕**: the same scene comes back in its place.
 - **Swap**: the two tiles change back.
-- **Roll**: the wall goes back to what it was before the roll.
+- **Add**: the added tiles come off again.
+- **Replace**: the tiles follow what they followed before, with the scenes they were playing.
 - **Next all**: the tiles that haven't moved on since go back to their old scenes.
 - **O All**: the note says how many scenes got an O, and Undo takes exactly those Os off again, leaving any others the scenes have. If one was already taken off in Stash, the note says so and takes no other in its place.
 
@@ -270,7 +273,7 @@ Every shortcut is **rebindable to a keyboard key _or_ a mouse button**. Open **S
 | Flip (hovered) | _unbound_ | Mirrors the picture left to right |
 | Toggle Focus Mode | `F` | |
 | Toggle Full Screen | _unbound_ | |
-| Open Roulette | _unbound_ | |
+| Open the Add panel | _unbound_ | |
 | Next all | _unbound_ | Moves every moving tile on at once |
 
 The grid-wide **Mute All**, **Pause All**, and **O All** actions live as buttons in the top bar.
