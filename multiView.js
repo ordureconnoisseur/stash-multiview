@@ -28,6 +28,7 @@
         injectFilterBtn();
         injectImageCardButtons();
         injectImagePageButton();
+        announce();
     }
 
     const MAX_QUEUE = 16;
@@ -89,6 +90,18 @@
         updateLauncher();
         const fb = document.getElementById('mv-filter-add-btn');
         if (fb) updateFilterBtn(fb);
+        announce();
+    }
+
+    // Tell themes and other plugins that the wall or the picking preference
+    // changed, so none has to poll: a `multiview:change` event on window,
+    // once per change, with both in its detail.
+    let announced = null;
+    function announce() {
+        const now = (localStorage.getItem(STORAGE_KEY) || '[]') + '|' + getPickingMode();
+        if (now === announced) return;
+        announced = now;
+        window.dispatchEvent(new CustomEvent('multiview:change', { detail: { queue: getQueue(), picking: getPickingMode() } }));
     }
 
     // Pull the authoritative queue from config into the local cache.
@@ -179,10 +192,10 @@
 
     function addFilterSlot() {
         const f = parseCurrentFilter();
-        if (!f) return;
-        if (getQueue().length >= MAX_QUEUE) { alert('The Multiview wall is full: 16 tiles at most.'); return; }
+        if (!f) return Promise.resolve('skipped');
+        if (getQueue().length >= MAX_QUEUE) { alert('The Multiview wall is full: 16 tiles at most.'); return Promise.resolve('skipped'); }
         // Read-modify-write config so a concurrent change isn't clobbered.
-        mutateConfigQueue(items => {
+        return mutateConfigQueue(items => {
             if (items.length >= MAX_QUEUE) return null;
             items.push({ type: 'filter', filter: f });
             return items;
@@ -197,19 +210,34 @@
         id = String(id);
         const q0 = getQueue();
         const want = !q0.includes(id);   // intent = the inverse of what the user saw
-        if (want && q0.length >= MAX_QUEUE) { alert('The Multiview wall is full: 16 tiles at most.'); return; }
+        if (want && q0.length >= MAX_QUEUE) { alert('The Multiview wall is full: 16 tiles at most.'); return Promise.resolve('skipped'); }
         // Optimistic cache flip for instant button feedback.
         const q = q0.slice();
         if (want) q.push(id); else { const i = q.indexOf(id); if (i >= 0) q.splice(i, 1); }
         reflectQueue(q);
         // Apply the set intent to the live config, verifying it stuck.
-        mutateConfigQueue(items => {
+        return mutateConfigQueue(items => {
             const present = items.includes(id);
             if (want === present) return null;             // already satisfied
             if (want) { if (items.length >= MAX_QUEUE) return null; items.push(id); }
             else { const k = items.indexOf(id); if (k >= 0) items.splice(k, 1); }
             return items;
         }, { verify: id, want });
+    }
+
+    // Remove the item the caller saw at `index`. Matched by value, not by
+    // place alone, so a change from the player, binge or the iOS app in
+    // between cannot make it remove a different item.
+    function removeAt(index) {
+        const seen = getQueue()[index];
+        if (seen === undefined) return Promise.resolve('skipped');
+        const key = JSON.stringify(seen);
+        return mutateConfigQueue(items => {
+            const k = JSON.stringify(items[index]) === key ? index : items.findIndex(x => JSON.stringify(x) === key);
+            if (k < 0) return null;
+            items.splice(k, 1);
+            return items;
+        });
     }
 
     function isImageQueued(id) {
@@ -513,12 +541,7 @@
             `;
             document.body.appendChild(el);
             toastSizer?.observe(el, { box: 'border-box' });
-            document.getElementById('mv-open-btn').addEventListener('click', () => {
-                // Cache-bust the HTML itself so a stale cached index.html can't
-                // keep pointing at old ?v= asset versions (browsers cache the
-                // navigation document). Each launch fetches fresh markup.
-                window.open(PLAYER_URL + '?t=' + Date.now(), '_blank');
-            });
+            document.getElementById('mv-open-btn').addEventListener('click', openWall);
             document.getElementById('mv-clear-queue').addEventListener('click', clearWall);
         }
 
@@ -542,6 +565,13 @@
         clearBtn.style.display = total ? '' : 'none';
     }
 
+    // Cache-bust the HTML itself so a stale cached index.html can't keep
+    // pointing at old ?v= asset versions (browsers cache the navigation
+    // document). Each launch fetches fresh markup.
+    function openWall() {
+        return window.open(PLAYER_URL + '?t=' + Date.now(), '_blank');
+    }
+
     // Every tile off, with Undo in a note, as Play this list has. Undo puts
     // them back only while the wall is still empty.
     async function clearWall() {
@@ -551,9 +581,10 @@
             cleared = items;
             return [];
         });
-        if (res === 'failed') { alert('Stash did not answer, so the Multiview wall was not cleared.'); return; }
-        if (res !== 'written' || !cleared) return;
+        if (res === 'failed') { alert('Stash did not answer, so the Multiview wall was not cleared.'); return res; }
+        if (res !== 'written' || !cleared) return res;
         showWallToast(`Cleared the wall: ${cleared.length} tile${cleared.length === 1 ? '' : 's'}.`, { previous: cleared, written: [] });
+        return res;
     }
 
     // Writing text, even the same text, swaps the text node: a change the
@@ -936,6 +967,7 @@
             updateLauncher();
             const filterBtn = document.getElementById('mv-filter-add-btn');
             if (filterBtn) updateFilterBtn(filterBtn);
+            announce();
         }
     });
 
@@ -953,6 +985,25 @@
     if (typeof PluginApi !== 'undefined' && PluginApi?.Event?.addEventListener) {
         PluginApi.Event.addEventListener('stash:location', onNavigate);
     }
+
+    // ── For themes and other plugins ─────────────────────────────────
+    // Refract's Multiview tray uses these in place of clicking the hidden
+    // buttons. Every call goes through the same read-modify-write paths as
+    // the plugin's own buttons. The ones that change the wall return a
+    // promise of 'written', 'skipped' or 'failed'. With `multiview:change`
+    // (see announce) no caller has to poll.
+    window.multiView = {
+        version: 1,
+        getQueue: () => getQueue(),
+        getPicking: () => getPickingMode(),
+        setPicking: on => { if (getPickingMode() !== !!on) togglePickingMode(); },
+        toggleScene: id => toggleScene(id),
+        removeAt: index => removeAt(index),
+        addFilterSlot: () => addFilterSlot(),
+        canAddFilter: () => isFilterAddBtnAllowedHere() && !!parseCurrentFilter(),
+        clear: () => clearWall(),
+        open: () => openWall(),
+    };
 
     // Seed the local cache from the authoritative config on load, then
     // render.

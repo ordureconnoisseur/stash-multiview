@@ -258,6 +258,22 @@ Every shortcut is **rebindable to a keyboard key _or_ a mouse button**. Open **S
 
 The grid-wide **Mute All**, **Pause All**, and **O All** actions live as buttons in the top bar.
 
+## For theme and plugin authors
+
+On Stash's pages, multiView offers `window.multiView`, so a theme can show the wall in its own way without clicking hidden buttons:
+
+| Call | Does |
+|---|---|
+| `getQueue()` | The wall as stored: scene id strings and filter objects |
+| `getPicking()`, `setPicking(on)` | Read or set picking mode |
+| `toggleScene(id)` | Puts a scene on the wall, or takes it off |
+| `removeAt(index)` | Removes the item seen at `index`, matched by value, so a change from another device in between never removes a different one |
+| `canAddFilter()`, `addFilterSlot()` | Whether this page's list can become a moving tile, and adds it |
+| `clear()` | Clears the wall, with the same Undo note as the launcher's **✕** |
+| `open()` | Opens the player in a new tab |
+
+The calls that change the wall return a promise of `'written'`, `'skipped'` or `'failed'`. A `multiview:change` event on `window` follows every change to the wall or to picking mode, with `{ queue, picking }` in its `detail`.
+
 ## Support
 
 Free, and staying that way. If it has earned a place in your setup and you feel like
