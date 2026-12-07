@@ -2648,7 +2648,7 @@
                         findScene(id: $id) {
                             title
                             o_counter
-                            files { path duration video_codec }
+                            files { path duration video_codec width height }
                             paths { screenshot }
                             sceneStreams { url mime_type label }
                         }
@@ -2672,6 +2672,8 @@
             }
             scenes[id] = { id, title, oCount: scene.o_counter ?? 0, duration: scene.files?.[0]?.duration ?? null, codec: scene.files?.[0]?.video_codec ?? null, streams: parseStreams(scene.sceneStreams),
                            screenshot: scene.paths?.screenshot || null,
+                           // The file's size, for the tile's shape before its video has loaded.
+                           fileWidth: scene.files?.[0]?.width || 0, fileHeight: scene.files?.[0]?.height || 0,
                            noFile: Array.isArray(scene.files) && scene.files.length === 0 };
         } catch {
             if (!scenes[id]) scenes[id] = { id, title: String(id), streams: {} };
@@ -4693,7 +4695,9 @@
         return cell.querySelector(':scope > video, :scope > .mv-cell-img');
     }
 
-    // A tile's aspect (width / height), or null until its media knows it.
+    // A tile's aspect (width / height), or null until it is known: from its
+    // media once loaded, before that from the file's size in Stash (a tile
+    // waiting its turn to load gets its real shape too).
     function cellAspect(cell) {
         const m = cellMedia(cell);
         let w = 0, h = 0;
@@ -4702,6 +4706,7 @@
         if (!(w > 0 && h > 0)) {
             const meta = scenes[cell.dataset.sceneId];
             if (meta?.image) { w = meta.width; h = meta.height; }
+            else if (meta) { w = meta.fileWidth; h = meta.fileHeight; }
         }
         if (!(w > 0 && h > 0)) return null;
         return getTurn(cell.dataset.sceneId).r % 2 ? h / w : w / h;
@@ -4725,148 +4730,174 @@
         }
     }
 
-    function computeJustifiedLayout(aspectRatios, containerWidth, containerHeight, gap) {
+    // Focus mode's layout. Tiles go in rows, in wall order; a row holds tiles
+    // side by side, and two landscapes can stand stacked in one place (so they
+    // fill the height of a portrait beside them). Each tile gets its video's
+    // own shape at its row's natural height (the height at which the row fills
+    // the width exactly), and one vertical scale then makes the rows fill the
+    // screen. Tiles are aspect-fill, cropped from the middle outwards, so every
+    // tile loses the same share of its picture, and only that scale decides it.
+    //
+    // So the split is chosen by how far the rows' natural heights add up from
+    // the screen's height: for every total (in steps of 0.5% of the screen),
+    // dynamic programming finds the split whose tiles come closest to an equal
+    // share of the screen; then the total whose split loses least of the
+    // videos, for the most even tile sizes, wins. Tried in wall order, and in
+    // the order that puts each landscape next to the landscape after it (the
+    // pairs the older banded layout made), so landscapes can stack beside
+    // portraits. Returns one rect per aspect, in container pixels.
+    //
+    // Self-contained on purpose: the TV wall (multiview-ios wall/player-lib.mjs)
+    // lifts this one function out of this file by name.
+    function computeWallLayout(aspectRatios, containerWidth, containerHeight, gap) {
         const n = aspectRatios.length;
-        if (n === 0) return [];
+        const W = containerWidth, H = containerHeight;
+        if (n === 0 || !(W > 0) || !(H > 0)) return [];
+        const STEP = H / 200, MAXB = 500;           // totals up to 2.5 screens; beyond, one last step
+        const real = aspectRatios.map(a => (a > 0 && isFinite(a) ? a : 16 / 9));
+        const share = W * H / n, lnShare = Math.log(share);
 
-        const snapped = aspectRatios.map(a => a >= 1 ? 16 / 9 : 9 / 16);
-        const totalAspectSum = snapped.reduce((s, a) => s + a, 0);
-
-        const numRows = Math.max(1, Math.round(Math.sqrt(totalAspectSum * containerHeight / containerWidth)));
-        const targetPerRow = totalAspectSum / numRows;
-
-        const rows = [];
-        let cur = { start: 0, end: 0, aspectSum: 0 };
-        for (let i = 0; i < n; i++) {
-            const withItem = cur.aspectSum + snapped[i];
-            if (rows.length < numRows - 1 && cur.end > cur.start &&
-                withItem - targetPerRow > targetPerRow - cur.aspectSum) {
-                rows.push(cur);
-                cur = { start: i, end: i, aspectSum: 0 };
-            }
-            cur.aspectSum += snapped[i];
-            cur.end = i + 1;
-        }
-        rows.push(cur);
-
-        rows.forEach(row => {
-            row.naturalH = (containerWidth - gap * (row.end - row.start - 1)) / row.aspectSum;
+        const orders = [real.map((_, i) => i)];
+        const paired = [];
+        let pending = -1;
+        real.forEach((a, i) => {
+            if (a < 1) { paired.push(i); return; }
+            if (pending >= 0) { paired.splice(paired.indexOf(pending) + 1, 0, i); pending = -1; }
+            else { paired.push(i); pending = i; }
         });
-        const totalNaturalH = rows.reduce((s, row) => s + row.naturalH, 0) + gap * (rows.length - 1);
-        const scale = containerHeight / totalNaturalH;
+        if (paired.some((v, k) => v !== k)) orders.push(paired);
 
-        const positions = [];
-        let top = 0;
-        for (let r = 0; r < rows.length; r++) {
-            const row = rows[r];
-            const rowH = Math.round(row.naturalH * scale);
-            if (r > 0) top += gap;
-            let left = 0;
-            for (let i = row.start; i < row.end; i++) {
-                const w = i === row.end - 1
-                    ? containerWidth - Math.round(left)
-                    : Math.round(snapped[i] * row.naturalH);
-                positions.push({ left: Math.round(left), top, width: w, height: rowH });
-                left += w + gap;
-            }
-            top += rowH;
-        }
-        return positions;
-    }
-
-    // Mixed-orientation focus layout. Portrait cells stand a full band tall;
-    // landscape cells pair up and stack two-high to fill the same band, so a
-    // portrait reads as exactly double the height of the landscapes beside it.
-    // Like computeJustifiedLayout, each band fills width via its natural height
-    // and fills container height via a uniform vertical scale (object-fit:cover
-    // hides the box distortion), so the result stays edge-to-edge — no ragged
-    // bottom. Returns one position per original cell index.
-    function computeBandedLayout(aspectRatios, containerWidth, containerHeight, gap) {
-        const n = aspectRatios.length;
-        if (n === 0) return [];
-        const LAND = 16 / 9, PORT = 9 / 16;
-
-        // Walk cells in order, grouping them into "slots". A slot occupies one
-        // full band height and is one of:
-        //   portrait        → aspect PORT,    one cell at full band height
-        //   landscape pair  → aspect LAND/2,  two cells stacked (top + bottom)
-        //   landscape lone  → aspect LAND,    one cell at full band height
-        //     (an unpaired trailing landscape — promoted to full height so it
-        //      never leaves an empty bottom half)
-        const slots = [];
-        let pendingPair = null; // landscape slot still waiting for its bottom cell
-        for (let i = 0; i < n; i++) {
-            if (aspectRatios[i] < 1) {
-                slots.push({ aspect: PORT, items: [{ idx: i, pos: 'full' }] });
-            } else if (pendingPair) {
-                pendingPair.items.push({ idx: i, pos: 'bottom' });
-                pendingPair = null;
-            } else {
-                const slot = { aspect: LAND / 2, items: [{ idx: i, pos: 'top' }] };
-                slots.push(slot);
-                pendingPair = slot;
-            }
-        }
-        if (pendingPair) { // lone trailing landscape → full-height single
-            pendingPair.aspect = LAND;
-            pendingPair.items[0].pos = 'full';
+        // How a layout does: the share of each video it loses, how far tile
+        // sizes stray from an equal share, and extra weight on the worst tile
+        // and on any tile under a third of an equal share. Lower is better.
+        function score(rects) {
+            let lost = 0, dev = 0, least = 1, small = 0;
+            rects.forEach((r, i) => {
+                if (!(r.width > 0 && r.height > 0)) { lost += 1; least = 0; small = Infinity; return; }
+                const b = r.width / r.height, a = real[i];
+                const shown = Math.min(a, b) / Math.max(a, b);
+                lost += 1 - shown;
+                least = Math.min(least, shown);
+                const x = Math.log(r.width * r.height / share);
+                dev += x * x;
+                small = Math.max(small, Math.log(0.33) - x);
+            });
+            return lost / n + 0.25 * Math.sqrt(dev / n) + 2 * Math.max(0, 0.6 - least) + 1.5 * Math.max(0, small);
         }
 
-        // Pack slots into bands exactly as computeJustifiedLayout packs cells
-        // into rows, using each slot's aspect.
-        const snapped = slots.map(s => s.aspect);
-        const totalAspectSum = snapped.reduce((s, a) => s + a, 0);
-        const numBands = Math.max(1, Math.round(Math.sqrt(totalAspectSum * containerHeight / containerWidth)));
-        const targetPerBand = totalAspectSum / numBands;
-
-        const bands = [];
-        let cur = { start: 0, end: 0, aspectSum: 0 };
-        for (let i = 0; i < slots.length; i++) {
-            const withItem = cur.aspectSum + snapped[i];
-            if (bands.length < numBands - 1 && cur.end > cur.start &&
-                withItem - targetPerBand > targetPerBand - cur.aspectSum) {
-                bands.push(cur);
-                cur = { start: i, end: i, aspectSum: 0 };
-            }
-            cur.aspectSum += snapped[i];
-            cur.end = i + 1;
-        }
-        bands.push(cur);
-
-        bands.forEach(band => {
-            band.naturalH = (containerWidth - gap * (band.end - band.start - 1)) / band.aspectSum;
-        });
-        const totalNaturalH = bands.reduce((s, band) => s + band.naturalH, 0) + gap * (bands.length - 1);
-        const scale = containerHeight / totalNaturalH;
-
-        const positions = new Array(n);
-        let top = 0;
-        for (let r = 0; r < bands.length; r++) {
-            const band = bands[r];
-            const bandH = Math.round(band.naturalH * scale);
-            if (r > 0) top += gap;
-            let left = 0;
-            for (let si = band.start; si < band.end; si++) {
-                const slot = slots[si];
-                const w = si === band.end - 1
-                    ? containerWidth - Math.round(left)
-                    : Math.round(slot.aspect * band.naturalH);
-                const x = Math.round(left);
-                const halfH = Math.round((bandH - gap) / 2);
-                for (const item of slot.items) {
-                    if (item.pos === 'top') {
-                        positions[item.idx] = { left: x, top, width: w, height: halfH };
-                    } else if (item.pos === 'bottom') {
-                        positions[item.idx] = { left: x, top: top + bandH - halfH, width: w, height: halfH };
-                    } else { // full
-                        positions[item.idx] = { left: x, top, width: w, height: bandH };
+        // Rows at their natural heights, scaled together to fill H. Edges are
+        // rounded, not sizes, so the rounding spreads; the last row and the
+        // last place in each row end exactly on the container's edge.
+        function place(rows, ar) {
+            const total = rows.reduce((t, r) => t + r.h, 0);
+            const scale = (H - gap * (rows.length - 1)) / total;
+            const rects = new Array(ar.length);
+            let y = 0;
+            rows.forEach((row, ri) => {
+                const top = Math.round(y);
+                const bottom = ri === rows.length - 1 ? H : Math.round(y + row.h * scale);
+                let x = 0;
+                row.slots.forEach((slot, si) => {
+                    const inv = slot.reduce((t, k) => t + 1 / ar[k], 0);
+                    const w = slot.length === 1 ? ar[slot[0]] * row.h : (row.h - gap) / inv;
+                    const left = Math.round(x);
+                    const right = si === row.slots.length - 1 ? W : Math.round(x + w);
+                    if (slot.length === 1) {
+                        rects[slot[0]] = { left, top, width: right - left, height: bottom - top };
+                    } else {
+                        const mid = Math.round(top + (bottom - top - gap) * (1 / ar[slot[0]]) / inv);
+                        rects[slot[0]] = { left, top, width: right - left, height: mid - top };
+                        rects[slot[1]] = { left, top: mid + gap, width: right - left, height: bottom - mid - gap };
                     }
-                }
-                left += w + gap;
-            }
-            top += bandH;
+                    x += w + gap;
+                });
+                y += row.h * scale + gap;
+            });
+            return rects;
         }
-        return positions;
+
+        let best = null, bestScore = Infinity;
+        for (const order of orders) {
+            // Shapes past 2.5:1 either way lay out as 2.5:1 (the crop takes the rest).
+            const ar = order.map(i => Math.min(2.5, Math.max(0.4, real[i])));
+
+            // Every row that can start at each tile: for each end and each
+            // height step, the most even arrangement of places only.
+            const starts = Array.from({ length: n }, () => []);
+            for (let i = 0; i < n; i++) for (let j = i + 1; j <= n; j++) {
+                // Stacking barely changes a tile's area (the row grows as the
+                // place narrows), so once every tile of a row is far under an
+                // equal share, adding more can only make it worse.
+                if (j - i > 1) {
+                    let sum = 0;
+                    for (let k = i; k < j; k++) sum += ar[k];
+                    const h0 = (W - (j - i - 1) * gap) / sum;
+                    let biggest = 0;
+                    for (let k = i; k < j; k++) biggest = Math.max(biggest, ar[k] * h0 * h0);
+                    if (biggest < 0.15 * share) break;
+                }
+                const byStep = new Map();
+                const slots = [];
+                const walk = k => {
+                    if (k === j) {
+                        let num = W - (slots.length - 1) * gap, den = 0;
+                        for (const s of slots) {
+                            if (s.length === 1) den += ar[s[0]];
+                            else { const c = 1 / (1 / ar[s[0]] + 1 / ar[s[1]]); den += c; num += gap * c; }
+                        }
+                        const h = num / den;
+                        if (!(h > 0)) return;
+                        let dev = 0;
+                        for (const s of slots) {
+                            if (s.length === 1) dev += (Math.log(ar[s[0]] * h * h) - lnShare) ** 2;
+                            else {
+                                const w = (h - gap) / (1 / ar[s[0]] + 1 / ar[s[1]]);
+                                for (const q of s) dev += (Math.log(Math.max(1e-9, w * w / ar[q])) - lnShare) ** 2;
+                            }
+                        }
+                        const step = Math.min(MAXB, Math.round(h / STEP));
+                        const prev = byStep.get(step);
+                        if (!prev || dev < prev.dev) byStep.set(step, { end: j, step, h, dev, slots: slots.map(s => s.slice()) });
+                        return;
+                    }
+                    slots.push([k]); walk(k + 1); slots.pop();
+                    if (k + 1 < j && ar[k] >= 1 && ar[k + 1] >= 1) { slots.push([k, k + 1]); walk(k + 2); slots.pop(); }
+                };
+                walk(i);
+                for (const o of byStep.values()) starts[i].push(o);
+            }
+
+            // cost[i][b]: the least summed squared log-distance from an equal
+            // share for the first i tiles, in rows whose natural heights add
+            // up to b steps.
+            const B = MAXB + 1;
+            const cost = new Float64Array((n + 1) * B).fill(Infinity);
+            const back = new Array((n + 1) * B);
+            cost[0] = 0;
+            for (let i = 0; i < n; i++) for (let b = 0; b < B; b++) {
+                const c0 = cost[i * B + b];
+                if (c0 === Infinity) continue;
+                for (const o of starts[i]) {
+                    const idx = o.end * B + Math.min(MAXB, b + o.step);
+                    if (c0 + o.dev < cost[idx]) { cost[idx] = c0 + o.dev; back[idx] = [i, b, o]; }
+                }
+            }
+            for (let b = 0; b < B; b++) {
+                if (cost[n * B + b] === Infinity) continue;
+                const rows = [];
+                for (let i = n, bb = b; i > 0;) {
+                    const [pi, pb, o] = back[i * B + bb];
+                    rows.unshift(o);
+                    i = pi; bb = pb;
+                }
+                const placed = place(rows, ar);
+                const rects = new Array(n);
+                order.forEach((orig, k) => { rects[orig] = placed[k]; });
+                const s = score(rects);
+                if (s < bestScore - 1e-9) { bestScore = s; best = rects; }
+            }
+        }
+        return best || real.map(() => ({ left: 0, top: 0, width: W, height: H }));
     }
 
     function applyJustifiedLayout() {
@@ -4880,14 +4911,7 @@
         if (containerWidth === 0 || containerHeight === 0) return;
         const GAP = 3;
         const aspectRatios = cells.map(cell => cellAspect(cell) ?? 16 / 9);
-        // Mixed grids (portrait + landscape together) use the banded layout so
-        // portraits stand double the height of the landscapes; uniform grids
-        // (all one orientation) keep the plain justified rows.
-        const hasPortrait  = aspectRatios.some(a => a < 1);
-        const hasLandscape = aspectRatios.some(a => a >= 1);
-        const positions = (hasPortrait && hasLandscape)
-            ? computeBandedLayout(aspectRatios, containerWidth, containerHeight, GAP)
-            : computeJustifiedLayout(aspectRatios, containerWidth, containerHeight, GAP);
+        const positions = computeWallLayout(aspectRatios, containerWidth, containerHeight, GAP);
         cells.forEach((cell, i) => {
             const p = positions[i];
             if (!p) return;
