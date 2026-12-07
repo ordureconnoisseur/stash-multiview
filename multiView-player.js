@@ -4743,6 +4743,10 @@
     // �"?�"? Seek �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
 
     let activeSeek = null; // { seekbar, fill, video, id, ratio }
+    // A tap on a seek bar sends mouse events after its pointer events, and
+    // the pointer events have seeked already (see the seekbar's pointerdown).
+    let touchSeekEndedAt = -Infinity;
+    const TAP_MOUSE_MS = 1000;
 
     // ── Seek zone ──────────────────────────────────────────────────────────
     // One cell at a time is "in the zone": pointer near its bottom edge, or the
@@ -5812,8 +5816,7 @@
                 hideSpinner(cell);
             });
 
-            seekbar.addEventListener('mousedown', e => {
-                e.stopPropagation();
+            const grabSeekbar = e => {
                 const rect = seekbar.getBoundingClientRect();
                 const fine = isFineSeek(e);
                 const duration = totalDuration(id, video);
@@ -5831,6 +5834,20 @@
                 seekFill.style.transform = 'scaleX(' + originRatio + ')';
                 paintSeekTime(cell, rect, originRatio);
                 if (!fine) commitSeek(); // immediate jump on click
+            };
+            seekbar.addEventListener('mousedown', e => {
+                e.stopPropagation();
+                if (performance.now() - touchSeekEndedAt < TAP_MOUSE_MS) return;
+                grabSeekbar(e);
+            });
+            // A finger or a pen drags with pointer events: a touch drag sends
+            // no mouse moves. The bar's touch-action keeps the page still.
+            seekbar.addEventListener('pointerdown', e => {
+                if (e.pointerType === 'mouse' || !e.isPrimary) return;
+                grabSeekbar(e);
+                activeSeek.pointerId = e.pointerId;
+                setSeekZoneCell(cell);
+                armTileControls();
             });
 
             cell.addEventListener('wheel', e => {
@@ -6618,6 +6635,21 @@
             updateLoopDrag(e);
             if (!swapDrag?.active) queueSeekZone(e);
         });
+        // A finger or a pen on a seek bar.
+        document.addEventListener('pointermove', e => {
+            if (activeSeek?.pointerId !== e.pointerId) return;
+            updateSeekFill(e);
+            armTileControls();
+        });
+        const endTouchSeek = (e, commit) => {
+            if (activeSeek?.pointerId !== e.pointerId) return;
+            if (commit) commitSeek();
+            activeSeek = null;
+            touchSeekEndedAt = performance.now();
+            setSeekZoneCell(null);
+        };
+        document.addEventListener('pointerup', e => endTouchSeek(e, true));
+        document.addEventListener('pointercancel', e => endTouchSeek(e, false));
         document.addEventListener('mouseup', e => {
             const swapped = swappedByPointer;
             swappedByPointer = false;

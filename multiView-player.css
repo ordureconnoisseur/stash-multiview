@@ -696,6 +696,8 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
     cursor: pointer;
     z-index: 15;
     transition: height 0.15s;
+    /* A finger drags the bar instead of scrolling the page. */
+    touch-action: none;
 }
 
 /* Invisible extended hit area reaching up into the cell */
