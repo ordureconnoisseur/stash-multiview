@@ -905,14 +905,14 @@
     }
 
     // ── Undo ────────────────────────────────────────────────────────────
-    // After a tile is removed, a swap, a roll, Shuffle or O All, a note at
+    // After a tile is removed, a swap, a roll, Next all or O All, a note at
     // the bottom offers Undo for a few seconds. One note at a time: a new
     // action takes its place. `undo` does the undoing and returns what to
     // say after. A change to the stored queue is undone read-modify-write,
     // and only while the queue is still the one the action wrote: changed
     // since (in another tab, the app, Stash), it is left as it is.
     const UNDO_MS = 6000;
-    const UNDO_CHANGED = 'The queue has changed since, so Undo left it as it is.';
+    const UNDO_CHANGED = 'The wall has changed since, so Undo left it as it is.';
     const UNDO_FAILED = 'Stash did not answer, so nothing was undone.';
     let undoTimer = 0;
 
@@ -962,6 +962,37 @@
         document.body.appendChild(note);
         undoTimer = setTimeout(closeUndo, UNDO_MS);
     }
+
+    // A greyed button's reason, in a small bubble by it, so a tap on a phone
+    // says what a hover's tooltip would. It goes after a few seconds or at
+    // the next press, and never takes the Undo note's place.
+    let hintTimer = 0;
+    function showHint(anchor, text) {
+        document.getElementById('mv-hint')?.remove();
+        clearTimeout(hintTimer);
+        const hint = document.createElement('div');
+        hint.id = 'mv-hint';
+        hint.setAttribute('role', 'status');
+        hint.textContent = text;
+        document.body.appendChild(hint);
+        const r = anchor.getBoundingClientRect();
+        const w = hint.offsetWidth, h = hint.offsetHeight;
+        hint.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+        hint.style.top = (r.bottom + 8 + h <= window.innerHeight - 8 ? r.bottom + 8 : Math.max(8, r.top - 8 - h)) + 'px';
+        const gone = () => { clearTimeout(hintTimer); hint.remove(); };
+        hintTimer = setTimeout(gone, 3500);
+        setTimeout(() => document.addEventListener('pointerdown', gone, { once: true, capture: true }), 0);
+    }
+
+    // A button that can't act here: greyed, but still hovered and pressed,
+    // so it can say why (a disabled button shows no tooltip in every browser).
+    function setOff(btn, off, why, title) {
+        btn.classList.toggle('mv-off', off);
+        btn.setAttribute('aria-disabled', String(off));
+        btn.title = off ? why : title;
+    }
+    const isOff = btn => btn.getAttribute('aria-disabled') === 'true';
+    const STAYS_NO_NEXT = 'This tile stays on its scene, so it has no next one. More of, in its \u22ef menu, adds a tile that moves on.';
 
     // Undo's own write: `restore(items)` goes in only while the stored queue
     // is `after` (JSON), the queue the action wrote. `wrote` is the action's
@@ -1118,7 +1149,7 @@
             wrote = mutateConfigQueue(swapStored);
         }
         // A tile is its slot, not its scene: a moving tile that moves on (Auto
-        // Next, Shuffle) is still the same tile, in the same place.
+        // Next, Next all) is still the same tile, in the same place.
         const tileAt = i => filterBackedCells.get(queue[i]) || queue[i];
         const keyA = tileAt(iB), keyB = tileAt(iA);   // after the swap
         const inPlace = () => queue.length > Math.max(iA, iB) && tileAt(iB) === keyA && tileAt(iA) === keyB;
@@ -1445,7 +1476,7 @@
         { id: 'focus',          label: 'Toggle Focus Mode',       run: () => toggleFocusMode() },
         { id: 'fullscreen',     label: 'Toggle Full Screen',      run: () => toggleFullscreen() },
         { id: 'roulette',       label: 'Open Roulette',           run: () => openMenuPanel() },
-        { id: 'shuffle',        label: 'Shuffle',                 run: () => shuffleWall() },
+        { id: 'shuffle',        label: 'Next all',                run: () => shuffleWall() },
     ];
     const DEFAULT_KEYBINDS = { playPauseHover: '', muteHover: 'Mouse1', oHover: '', loopSetA: 'a', loopSetB: 'b', loopClear: 'l', seekBack: 'ArrowLeft', seekForward: 'ArrowRight', rotateHover: 'r', flipHover: '', focus: 'f', fullscreen: '', roulette: '', shuffle: '' };
     // Targets where a non-left button keeps its native meaning, so a mouse
@@ -1792,7 +1823,7 @@
         autoText.className = 'mv-settings-dp-text';
         const autoLabel = document.createElement('span');
         autoLabel.className = 'mv-settings-dp-label';
-        autoLabel.textContent = 'Auto Next';
+        autoLabel.textContent = 'Auto';
         const autoDesc = document.createElement('span');
         autoDesc.className = 'mv-settings-dp-desc';
         autoDesc.textContent = 'Moving tiles go on to their next scene after this much play. Your picks and image clips stay. Also in the top bar.';
@@ -2779,15 +2810,17 @@
         autoTick();
     }
 
-    // The top-bar button shows the setting while it is on and a timer while
-    // it is off. Its menu and the Settings row mark the same choice.
+    // The top-bar button always says its state, "Auto off" or "Auto 1m".
+    // Its menu and the Settings row mark the same choice.
     function syncAutoUi() {
         const n = playerSettings.autoNext;
         const btn = document.getElementById('mv-auto-btn');
         if (btn) {
             btn.classList.toggle('is-on', n > 0);
-            btn.querySelector('.mv-auto-btn-text').textContent = n ? autoChoiceLabel(n) : '';
-            const t = 'Auto Next: ' + autoChoiceLabel(n);
+            const text = btn.querySelector('.mv-auto-btn-text');
+            text.innerHTML = '<span class="mv-auto-word">Auto </span>';
+            text.append(autoChoiceLabel(n).toLowerCase());
+            const t = n ? `Auto: moving tiles go on after ${autoChoiceLabel(n)} of play` : 'Auto: off';
             btn.title = t;
             btn.setAttribute('aria-label', t);
         }
@@ -2804,10 +2837,10 @@
         const menu = document.createElement('div');
         menu.id = 'mv-auto-menu';
         menu.setAttribute('role', 'menu');
-        menu.setAttribute('aria-label', 'Auto Next');
+        menu.setAttribute('aria-label', 'Auto');
         const head = document.createElement('div');
         head.className = 'mv-auto-menu-head';
-        head.textContent = 'Auto Next';
+        head.textContent = 'Auto';
         menu.appendChild(head);
         for (const n of AUTO_CHOICES) {
             const b = document.createElement('button');
@@ -2885,7 +2918,7 @@
             if (s.next) wanted.add(s.next);
             const nextBtn = cell.querySelector('.mv-cell-next');
             if (!base) {
-                if (nextBtn) nextBtn.title = 'Next video';
+                if (nextBtn) nextBtn.title = 'Next scene';
                 continue;
             }
             const running = !video.paused && !video.ended && !video.seeking && video.readyState >= 3;
@@ -2894,10 +2927,10 @@
             const turn = base * s.scale;
             const left = Math.max(0, turn - s.played);
             s.bar.style.transform = 'scaleX(' + Math.min(1, s.played / turn).toFixed(4) + ')';
-            if (nextBtn) nextBtn.title = `Next video (auto in ${Math.ceil(left)} s)`;
+            if (nextBtn) nextBtn.title = `Next scene (auto in ${Math.ceil(left)} s)`;
             if (left > AUTO_READY_S) s.missed = false;   // a longer setting chosen meanwhile
             else if (!s.next && !s.picking && !s.missed) pickAhead(cell, s);
-            // Not while a Next or Shuffle moves it: advanceFilterCell would
+            // Not while a Next or Next all moves it: advanceFilterCell would
             // return at once and leave it `moving` for good. Its turn is
             // still up after, if that didn't move it.
             if (left <= 0 && !s.moving && !advancing.has(id)) {
@@ -3524,7 +3557,7 @@
         return null;
     }
 
-    // ── Shuffle ─────────────────────────────────────────────────────────
+    // ── Next all ────────────────────────────────────────────────────────
     // Every tile that moves on does, at once: one ask per kind of tile, so
     // the new scenes don't repeat, and one render. A scene Auto Next has
     // ready goes in first.
@@ -3575,13 +3608,13 @@
             if (!done.length) return;
             await loadSceneMeta(done);
             render();
-            showUndo(`Shuffled ${done.length} tile${done.length === 1 ? '' : 's'}.`, () => unshuffle(applied, marks, storedBefore));
+            showUndo(`${done.length} tile${done.length === 1 ? '' : 's'} moved on.`, () => unshuffle(applied, marks, storedBefore));
         } finally {
             ids.forEach(id => advancing.delete(id));
         }
     }
 
-    // Shuffle changes no stored entry, only the scenes moving tiles show:
+    // Next all changes no stored entry, only the scenes moving tiles show:
     // Undo puts the old scenes back on the tiles that still show the
     // shuffled ones, and gives list slots their places back. Not if the
     // stored queue has changed since (the wall is a different one).
@@ -3612,9 +3645,10 @@
             : `${back.length} of ${applied.length} tiles are back. The others moved on since.`;
     }
 
+    const NEXT_ALL_NONE = 'Next all: no tile on the wall moves on to other scenes.';
     function refreshShuffleBtn() {
         const btn = document.getElementById('mv-shuffle-btn');
-        if (btn) btn.disabled = !queue.some(movable);
+        if (btn) setOff(btn, !queue.some(movable), NEXT_ALL_NONE, 'Next all: every moving tile goes on to its next scene');
     }
 
     // A tile's picture: its own video (not a crossfade's old one, which sits
@@ -4592,11 +4626,12 @@
             const nextBtn = document.createElement('button');
             nextBtn.className = 'mv-cell-skip-btn mv-cell-next';
             nextBtn.innerHTML = ICON_NEXT;
-            nextBtn.title = isFilterBacked ? 'Next video' : 'Restart video';
+            // A tile that stays has no next scene: greyed, with the reason.
+            setOff(nextBtn, !isFilterBacked, STAYS_NO_NEXT, 'Next scene');
             nextBtn.addEventListener('click', e => {
                 e.stopPropagation();
                 if (isFilterBacked) advanceFilterCell(id);
-                else seekToStart(id, video);
+                else showHint(nextBtn, STAYS_NO_NEXT);
             });
 
             const centerControls = document.createElement('div');
@@ -5315,7 +5350,10 @@
         document.getElementById('mv-fullscreen-btn').addEventListener('click', toggleFullscreen);
         document.getElementById('mv-settings-btn').addEventListener('click', openSettingsModal);
         document.getElementById('mv-roulette-btn').addEventListener('click', openMenuPanel);
-        document.getElementById('mv-shuffle-btn')?.addEventListener('click', () => shuffleWall());
+        document.getElementById('mv-shuffle-btn')?.addEventListener('click', e => {
+            if (isOff(e.currentTarget)) showHint(e.currentTarget, NEXT_ALL_NONE);
+            else shuffleWall();
+        });
         document.getElementById('mv-auto-btn')?.addEventListener('click', openAutoMenu);
         syncAutoUi();
         setInterval(autoTick, AUTO_TICK_MS);

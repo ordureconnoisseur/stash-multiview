@@ -113,7 +113,7 @@ The queue is shared across tabs — changes on one tab are immediately reflected
 | Volume button | Open the tile's volume slider |
 | Mute All (top bar) | Mute / unmute all scenes simultaneously |
 | **⏮** button | Restart the current scene from the beginning |
-| **⏭** button | On a moving tile: go on to the next scene; on your picks: restart |
+| **⏭** button | On a moving tile: go on to the next scene. Greyed on your picks, which stay on their scene |
 | **O** button | Increment the scene's O counter |
 | Loop button | Set the loop start, then the loop end, then clear (see [A/B Loops](#ab-loops)) |
 | **⋯** button | Tile menu: Rotate, Flip and More of (see [Tile Menu](#tile-menu)) |
@@ -121,11 +121,11 @@ The queue is shared across tabs — changes on one tab are immediately reflected
 | **✕** button | Take the tile off the wall |
 | Pause All (top bar) | Play / pause all scenes simultaneously |
 | Focus button (top bar) | Toggle Focus Mode (justified layout, hidden UI) |
-| Shuffle button (top bar) | Move every moving tile on to a new scene at once |
-| Clock button (top bar) | Auto Next: Off, 30s, 1m, 2m or 5m (see [Auto Next](#auto-next)). Shows the setting while it is on |
+| **Next all** button (top bar) | Move every moving tile on to its next scene at once (see [Next all](#next-all)) |
+| **Auto** button (top bar) | Off, 30s, 1m, 2m or 5m (see [Auto](#auto)). Always shows the setting: `Auto off`, `Auto 1m` |
 | Dice button (top bar) | Open roulette: roll N random tiles, of a performer or tag if you like |
 | Settings (top bar) | Quality and display preferences |
-| **Undo** (note at the bottom) | Undo the last ✕, swap, roll, Shuffle or O All (see [Undo](#undo)) |
+| **Undo** (note at the bottom) | Undo the last ✕, swap, roll, Next all or O All (see [Undo](#undo)) |
 | `F` key | Toggle Focus Mode |
 | `A` / `B` keys | Mark the loop start / end on the tile under the cursor |
 | `L` key | Clear the loop on the tile under the cursor |
@@ -203,9 +203,9 @@ The **⋯** button on each tile opens its menu, for the things you do less often
 - **Rotate** and **Flip** (see below).
 - **More of** lists the scene's performers and tags. Pick one and a new moving tile goes up next to this one, labelled with that name and playing their scenes one after another. When the wall is full (16), the new tile takes this one's place. It is saved to the queue like any moving tile.
 
-### Shuffle
+### Next all
 
-The **Shuffle** button in the top bar moves every moving tile on to a new scene at once, with no repeats. Your picks and image clips stay. It is greyed out when no tile on the wall moves on. You can bind it to a key in Settings. **Undo** in the note at the bottom puts the old scenes back on the tiles that haven't moved on since.
+The **Next all** button in the top bar (⏭ over three dots) moves every moving tile on to its next scene at once, with no repeats. Your picks and image clips stay. It is greyed out when no tile on the wall moves on; press it anyway and it says why. You can bind it to a key in Settings. **Undo** in the note at the bottom puts the old scenes back on the tiles that haven't moved on since.
 
 ### Rotate and Flip
 
@@ -213,20 +213,20 @@ For a clip filmed sideways or mirrored, a tile's menu (**⋯**) has **Rotate**, 
 
 A tile turned on its side counts as the shape you see: a landscape scene turned upright is a portrait tile when the grid picks its layout, and in Focus Mode too. Turns are saved per scene (and per clip) in your browser, so a sideways video comes back the right way up next time.
 
-### Auto Next
+### Auto
 
-Moving tiles go on by themselves when their scene ends. With **Auto Next** they also go on after 30s, 1m, 2m or 5m of play, so one long scene doesn't hold a tile for an hour. Set it with the **clock button** in the top bar, which shows the setting (`1m`, say) while it is on, or in **Settings → Auto Next**. Each tile's turn is a little shorter or longer than the setting, so the tiles don't all change at once. Only play time counts: a paused tile waits, and so does every tile after **Pause All**. Your picks and image clips stay where they are.
+Moving tiles go on by themselves when their scene ends. With **Auto** they also go on after 30s, 1m, 2m or 5m of play, so one long scene doesn't hold a tile for an hour. Set it with the **Auto** button in the top bar, which always shows the setting (`Auto off`, `Auto 1m`; on a phone, a clock and `off` or `1m`), or in **Settings → Auto**. Each tile's turn is a little shorter or longer than the setting, so the tiles don't all change at once. Only play time counts: a paused tile waits, and so does every tile after **Pause All**. Your picks and image clips stay where they are.
 
 A thin white line along the top of each moving tile fills up as its turn runs out, and the **⏭** button's tooltip says how long is left. A few seconds before the end, the next scene is picked and loaded out of sight, so the tile cuts straight to a picture instead of a spinner.
 
 ### Undo
 
-After you take a tile off with **✕**, swap two by dragging, **Roll**, **Shuffle** or press **O All**, a note at the bottom says what happened, with **Undo**, for about 6 seconds. Pointing at the note keeps it there. Only the latest of these can be undone: a new one takes the note's place.
+After you take a tile off with **✕**, swap two by dragging, **Roll**, **Next all** or press **O All**, a note at the bottom says what happened, with **Undo**, for about 6 seconds. Pointing at the note keeps it there. Only the latest of these can be undone: a new one takes the note's place.
 
 - **✕**: the same scene comes back in its place.
 - **Swap**: the two tiles change back.
 - **Roll**: the wall goes back to what it was before the roll.
-- **Shuffle**: the tiles that haven't moved on since go back to their old scenes.
+- **Next all**: the tiles that haven't moved on since go back to their old scenes.
 - **O All**: the note says how many scenes got an O, and Undo takes exactly those Os off again, leaving any others the scenes have. If one was already taken off in Stash, the note says so and takes no other in its place.
 
 The queue is shared with your other tabs and devices, so Undo only changes it while it is still as the action left it. If something else has changed it since, the note says so and leaves it alone.
@@ -254,7 +254,7 @@ Every shortcut is **rebindable to a keyboard key _or_ a mouse button**. Open **S
 | Toggle Focus Mode | `F` | |
 | Toggle Full Screen | _unbound_ | |
 | Open Roulette | _unbound_ | |
-| Shuffle | _unbound_ | Moves every moving tile on at once |
+| Next all | _unbound_ | Moves every moving tile on at once |
 
 The grid-wide **Mute All**, **Pause All**, and **O All** actions live as buttons in the top bar.
 
