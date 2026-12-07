@@ -5284,6 +5284,7 @@
         }
 
         refreshPlayPauseAllBtn();
+        updateMuteAllBtn();
 
         // Re-run layout now that removed cells are actually gone, so the
         // remaining ones expand to fill the gaps instead of leaving them.
