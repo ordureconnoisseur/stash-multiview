@@ -1167,7 +1167,10 @@
             : copyRankOf(id);
         const hadSound = unmutedIds.has(id);
         const hadLoop = filterItem ? null : getLoop(id);
-        const playedTo = cellFor(id)?.querySelector(':scope > video')?.currentTime || 0;
+        // Where it was in the scene: a transcoded tile's clock counts from
+        // its ?start=. A following tile keeps no place, as it never does.
+        const playing = filterItem || isImageKey(id) ? null : cellFor(id)?.querySelector(':scope > video');
+        const playedTo = playing ? effectivePlayhead(playing, id) : 0;
         const history = tileHistory.get(id);
         tileHistory.delete(id);
         queue.splice(idx, 1);
@@ -1206,7 +1209,7 @@
             if (hadLoop) storeLoop(id, hadLoop.a, hadLoop.b, hadLoop.half);
             if (history) tileHistory.set(id, history);
             if (hadSound) unmutedIds.add(id);
-            setResumeTime(id, playedTo);
+            if (!filterItem) setResumeTime(id, playedTo);
             await loadSceneMeta([id]);
             render();
             return 'The tile is back.';
