@@ -4849,15 +4849,17 @@
                         if (!(h > 0)) return;
                         let dev = 0;
                         for (const s of slots) {
-                            if (s.length === 1) dev += (Math.log(ar[s[0]] * h * h) - lnShare) ** 2;
+                            if (s.length === 1) { const x = Math.log(ar[s[0]] * h * h) - lnShare; dev += x * x; }
                             else {
                                 const w = (h - gap) / (1 / ar[s[0]] + 1 / ar[s[1]]);
-                                for (const q of s) dev += (Math.log(Math.max(1e-9, w * w / ar[q])) - lnShare) ** 2;
+                                for (const q of s) { const x = Math.log(Math.max(1e-9, w * w / ar[q])) - lnShare; dev += x * x; }
                             }
                         }
                         const step = Math.min(MAXB, Math.round(h / STEP));
                         const prev = byStep.get(step);
-                        if (!prev || dev < prev.dev) byStep.set(step, { end: j, step, h, dev, slots: slots.map(s => s.slice()) });
+                        // Ties (within rounding) keep the first, here and below,
+                        // so the iPhone app's port picks the same layout.
+                        if (!prev || dev < prev.dev - 1e-9) byStep.set(step, { end: j, step, h, dev, slots: slots.map(s => s.slice()) });
                         return;
                     }
                     slots.push([k]); walk(k + 1); slots.pop();
@@ -4879,7 +4881,7 @@
                 if (c0 === Infinity) continue;
                 for (const o of starts[i]) {
                     const idx = o.end * B + Math.min(MAXB, b + o.step);
-                    if (c0 + o.dev < cost[idx]) { cost[idx] = c0 + o.dev; back[idx] = [i, b, o]; }
+                    if (c0 + o.dev < cost[idx] - 1e-9) { cost[idx] = c0 + o.dev; back[idx] = [i, b, o]; }
                 }
             }
             for (let b = 0; b < B; b++) {
