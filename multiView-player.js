@@ -91,6 +91,8 @@
     const ICON_LOOP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M0 224c0 17.7 14.3 32 32 32s32-14.3 32-32c0-53 43-96 96-96H320v32c0 12.9 7.8 24.6 19.8 29.6s25.7 2.2 34.9-6.9l64-64c12.5-12.5 12.5-32.8 0-45.3l-64-64c-9.2-9.2-22.9-11.9-34.9-6.9S320 19.1 320 32V64H160C71.6 64 0 135.6 0 224zm512 64c0-17.7-14.3-32-32-32s-32 14.3-32 32c0 53-43 96-96 96H192V352c0-12.9-7.8-24.6-19.8-29.6s-25.7-2.2-34.9 6.9l-64 64c-12.5 12.5-12.5 32.8 0 45.3l64 64c9.2 9.2 22.9 11.9 34.9 6.9s19.8-16.6 19.8-29.6V448H352c88.4 0 160-71.6 160-160z"/></svg>`;
     const ICON_ROTATE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`;
     const ICON_MORE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>`;
+    const ICON_KEEP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>`;
+    const ICON_PLUS = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
     const ICON_FLIP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 5 5-5 5V7"/><path d="m21 7-5 5 5 5V7"/><path d="M12 20v2"/><path d="M12 14v2"/><path d="M12 8v2"/><path d="M12 2v2"/></svg>`;
     // �"?�"? State �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
 
@@ -1037,7 +1039,7 @@
             clearTimeout(undoTimer);
             undoTimer = setTimeout(closeUndo, btn.isConnected ? UNDO_MS / 2 : 3000);
         });
-        note.append(msg, btn, close);
+        if (undo) note.append(msg, btn, close); else note.append(msg, close);
         document.body.appendChild(note);
         undoTimer = setTimeout(closeUndo, UNDO_MS);
     }
@@ -1071,7 +1073,10 @@
         btn.title = off ? why : title;
     }
     const isOff = btn => btn.getAttribute('aria-disabled') === 'true';
-    const STAYS_NO_NEXT = 'This tile stays on its scene, so it has no next one. More of, in its \u22ef menu, adds a tile that moves on.';
+    const STAYS_NO_NEXT = 'This tile stays on its scene, so it has no next one. More of, in its \u22ef menu, lets it move on.';
+    const WALL_FULL = `The wall is full at ${MAX_TILES}.`;
+    const PREV_TITLE = 'Back to the start';
+    const PREV_TITLE_FOLLOWS = 'Back to the start, or in the first 3 seconds, the scene before';
 
     // Undo's own write: `restore(items)` goes in only while the stored queue
     // is `after` (JSON), the queue the action wrote. `wrote` is the action's
@@ -1097,6 +1102,8 @@
             : 0;
         const hadSound = unmutedIds.has(id);
         const playedTo = cellFor(id)?.querySelector(':scope > video')?.currentTime || 0;
+        const history = tileHistory.get(id);
+        tileHistory.delete(id);
         queue.splice(idx, 1);
         const raw = getQueue();
         const r = slotIndexFor(raw, id, filterItem, rank);
@@ -1128,6 +1135,7 @@
             if (queue.includes(id)) { resyncFromCache(); return 'The tile is back.'; }
             queue.splice(Math.min(idx, queue.length), 0, id);
             if (filterItem) filterBackedCells.set(id, filterItem);
+            if (history) tileHistory.set(id, history);
             if (hadSound) unmutedIds.add(id);
             setResumeTime(id, playedTo);
             await loadSceneMeta([id]);
@@ -1480,6 +1488,49 @@
         return document.querySelector(`#mv-grid > .mv-cell[data-scene-id="${id}"]`);
     }
 
+    // ── A tile's history ────────────────────────────────────────────────
+    // The scenes a following tile showed before this one, oldest first, so
+    // ⏮ can go back to them as in a music player. Kept while the wall is
+    // open, 20 a tile, under the id of the scene the tile shows now.
+    const HISTORY_MAX = 20;
+    const PREV_RESTART_S = 3;
+    const tileHistory = new Map();
+
+    // The tile showing `oldId` shows `newId` now: what it follows, its
+    // sound, its place and its history go with it. `forward`: it moved on,
+    // so `oldId` joins its history. Else it went back to its newest one.
+    function retile(oldId, newId, forward) {
+        const item = filterBackedCells.get(oldId);
+        filterBackedCells.delete(oldId);
+        if (item) filterBackedCells.set(newId, item);
+        if (unmutedIds.has(oldId)) { unmutedIds.delete(oldId); unmutedIds.add(newId); }
+        const i = queue.indexOf(oldId);
+        if (i !== -1) queue[i] = newId;
+        const h = tileHistory.get(oldId) || [];
+        tileHistory.delete(oldId);
+        if (forward) { h.push(oldId); if (h.length > HISTORY_MAX) h.shift(); }
+        else if (h[h.length - 1] === newId) h.pop();
+        if (h.length) tileHistory.set(newId, h);
+    }
+
+    // ⏮: back to the start. In the first 3 seconds (so also when pressed
+    // again), a following tile goes back to the scene it showed before,
+    // skipping any another tile shows now.
+    async function previousScene(id, video) {
+        const h = filterBackedCells.has(id) && !advancing.has(id) ? tileHistory.get(id) : null;
+        const i = h && effectivePlayhead(video, id) <= PREV_RESTART_S ? h.findLastIndex(x => !queue.includes(x)) : -1;
+        if (i < 0) { seekToStart(id, video); return; }
+        const back = h[i];
+        tileHistory.set(id, h.slice(0, i + 1));
+        const controlsUp = controlsCell?.dataset.sceneId === id;
+        retile(id, back, false);
+        advancing.add(back);
+        try { await loadSceneMeta([back]); } finally { advancing.delete(back); }
+        render();
+        const moved = controlsUp && cellFor(back);
+        if (moved) showTileControls(moved);
+    }
+
     // `auto`: Auto Next's turn ran out (see autoTick).
     async function advanceFilterCell(id, { auto = false } = {}) {
         const filterItem = filterBackedCells.get(id);
@@ -1521,12 +1572,8 @@
             if (video) seekToStart(id, video);
             return;
         }
-        filterBackedCells.delete(id);
-        filterBackedCells.set(newId, filterItem);
-        if (unmutedIds.has(id)) { unmutedIds.delete(id); unmutedIds.add(newId); }
-        const qIdx = queue.indexOf(id);
-        if (qIdx !== -1) queue[qIdx] = newId;
         const controlsUp = controlsCell?.dataset.sceneId === id;
+        retile(id, newId, true);
         await loadSceneMeta([newId]);
         render();
         const moved = controlsUp && cellFor(newId);
@@ -1803,9 +1850,10 @@
         const cell = hoveredCell(e);
         const id = cell && cell.dataset.sceneId;
         const video = cell && cell.querySelector('video');
-        // Filter/roulette cells swap scenes under the loop, so they don't take
-        // one; nor does an image clip, which has no seekbar to show it.
-        if (!id || !video || filterBackedCells.has(id) || isImageKey(id)) return;
+        // An image clip takes no loop: it has no seekbar to show it. A
+        // following tile keeps its scene first, as its loop button does.
+        if (!id || !video || isImageKey(id) || isNoneKey(id)) return;
+        if (filterBackedCells.has(id)) { keepScene(id, { forLoop: true }); clearLoop(id); }
         const loop = setLoopPoint(id, which, effectivePlayhead(video, id), sceneDuration(id, video));
         if (loop) applyLoopState(id, video);
     }
@@ -3514,7 +3562,9 @@
     // mark was set, moved or cleared.
     function applyLoopState(id, video) {
         if (!video) return;
-        const loop = filterBackedCells.has(String(id)) ? null : getLoop(id);
+        // A following tile plays each scene once, to its end, and goes on.
+        if (filterBackedCells.has(String(id))) { video.loop = false; return; }
+        const loop = getLoop(id);
         const src = video.getAttribute('src') || '';
         const partial = /[?&]start=/.test(src);
         if (!loop) {
@@ -3670,7 +3720,8 @@
         return btn;
     }
 
-    // A tile's performers and tags, fetched once when its menu first opens.
+    // A tile's performers, studio, groups and tags, fetched once when its
+    // menu first opens.
     const moreOfCache = new Map();
     function fetchMoreOf(key) {
         if (moreOfCache.has(key)) return moreOfCache.get(key);
@@ -3680,12 +3731,13 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                query: `query($id: ID!) { ${field}(id: $id) { performers { id name } tags { id name } } }`,
+                query: `query($id: ID!) { ${field}(id: $id) { performers { id name } studio { id name } ${image ? '' : 'groups { group { id name } }'} tags { id name } } }`,
                 variables: { id: image ? imageIdOf(key) : key }
             })
         }).then(r => r.json()).then(d => {
             const x = d?.data?.[field];
-            return { performers: x?.performers || [], tags: x?.tags || [] };
+            if (!x) throw new Error('more of');
+            return { performers: x.performers || [], studio: x.studio || null, groups: (x.groups || []).map(g => g.group).filter(Boolean), tags: x.tags || [] };
         });
         p.catch(() => moreOfCache.delete(key));
         moreOfCache.set(key, p);
@@ -3728,19 +3780,44 @@
         const menu = document.createElement('div');
         menu.id = 'mv-cell-menu';
         menu.dataset.sceneId = id;
+        const follows = filterBackedCells.get(id) || null;
+        const image = isImageKey(id);
+        const scene = !image && !!cell.querySelector(':scope > video');
+
+        // The scene, linked to Stash, and what the tile follows.
+        const title = document.createElement('a');
+        title.className = 'mv-cm-title';
+        title.href = image ? `/images/${imageIdOf(id)}` : `/scenes/${id}`;
+        title.target = '_blank';
+        title.rel = 'noopener';
+        title.textContent = scenes[id]?.title || (image ? imageIdOf(id) : id);
+        title.title = 'Open in Stash';
+        menu.appendChild(title);
+        if (follows) {
+            const f = document.createElement('div');
+            f.className = 'mv-cm-follows';
+            f.textContent = 'Follows ' + sourceLabel(follows, id);
+            menu.appendChild(f);
+        }
+        if (cell.classList.contains('mv-cell--compact')) menu.appendChild(compactMenuRow(cell, id));
 
         const turnRow = document.createElement('div');
         turnRow.className = 'mv-cm-row';
-        const turnBtn = (cls, icon, text, quarter, flip) => {
+        const rowBtn = (cls, icon, text, act) => {
             const b = document.createElement('button');
             b.className = 'mv-cm-btn ' + cls;
             b.innerHTML = icon + `<span>${text}</span>`;
-            b.addEventListener('click', () => turnCell(cellFor(id), quarter, flip));
+            b.addEventListener('click', act);
             return b;
         };
+        if (follows && scene) {
+            const keep = rowBtn('mv-cm-keep', ICON_KEEP, 'Keep this scene', () => { closeCellMenu(); keepScene(id); });
+            keep.title = 'Stop following and stay on this scene';
+            turnRow.appendChild(keep);
+        }
         const turn = getTurn(id);
-        const rotateBtn = turnBtn('mv-cm-rotate', ICON_ROTATE, 'Rotate', 1, false);
-        const flipBtn = turnBtn('mv-cm-flip', ICON_FLIP, 'Flip', 0, true);
+        const rotateBtn = rowBtn('mv-cm-rotate', ICON_ROTATE, 'Rotate', () => turnCell(cellFor(id), 1, false));
+        const flipBtn = rowBtn('mv-cm-flip', ICON_FLIP, 'Flip', () => turnCell(cellFor(id), 0, true));
         rotateBtn.classList.toggle('is-active', turn.r !== 0);
         flipBtn.classList.toggle('is-active', turn.f);
         turnRow.append(rotateBtn, flipBtn);
@@ -3753,13 +3830,10 @@
         list.textContent = 'Loading…';
         const note = document.createElement('div');
         note.className = 'mv-cm-note';
-        const sayRoom = () => {
-            note.textContent = getQueue().length >= MAX_TILES ? 'The wall is full, so it takes this tile\'s place.' : 'Adds a tile after this one.';
-            note.classList.remove('is-error');
-        };
-        sayRoom();
-        if (cell.classList.contains('mv-cell--compact')) menu.appendChild(compactMenuRow(cell, id));
-        menu.append(turnRow, heading, list, note);
+        note.textContent = 'Tap a name and this tile follows it. + adds a new tile instead.';
+        const remove = rowBtn('mv-cm-remove', ICON_REMOVE, 'Remove tile', () => { closeCellMenu(); removeScene(id); });
+        remove.title = 'Take this tile off the wall';
+        menu.append(turnRow, heading, list, note, remove);
         if (asSheet()) menu.classList.add('mv-sheet');
         document.body.appendChild(menu);
         btn.classList.add('is-open');
@@ -3767,9 +3841,23 @@
         document.addEventListener('mousedown', onCellMenuOutside, true);
         window.addEventListener('resize', closeCellMenu);
 
-        fetchMoreOf(id).then(({ performers, tags }) => {
+        fetchMoreOf(id).then(({ performers, studio, groups, tags }) => {
             if (!menu.isConnected) return;
             list.innerHTML = '';
+            const full = getQueue().length >= MAX_TILES;
+            const busy = on => list.querySelectorAll('button').forEach(x => { x.disabled = on; });
+            const say = (text, error) => { note.textContent = text; note.classList.toggle('is-error', !!error); };
+            const act = async (fn, kind, it) => {
+                busy(true);
+                say('Finding a scene…');
+                let why = null;
+                try { why = await fn(id, kind, { id: String(it.id), name: it.name }); }
+                catch { why = 'Stash did not answer. Try again.'; }
+                if (!why) { closeCellMenu(); return; }
+                if (!menu.isConnected) return;
+                busy(false);
+                say(why, true);
+            };
             const group = (label, items, kind) => {
                 if (!items.length) return;
                 const g = document.createElement('div');
@@ -3777,28 +3865,38 @@
                 g.textContent = label;
                 list.appendChild(g);
                 for (const it of items) {
+                    const row = document.createElement('div');
+                    row.className = 'mv-cm-entry';
                     const b = document.createElement('button');
                     b.className = 'mv-cm-item';
                     b.textContent = it.name;
-                    b.title = it.name;
-                    b.addEventListener('click', async () => {
-                        list.querySelectorAll('.mv-cm-item').forEach(x => { x.disabled = true; });
-                        note.textContent = 'Finding a scene…';
-                        let why = null;
-                        try { why = await addMoreOf(id, kind, { id: String(it.id), name: it.name }); }
-                        catch { why = 'Stash did not answer. Try again.'; }
-                        if (!why) { closeCellMenu(); return; }
-                        if (!menu.isConnected) return;
-                        list.querySelectorAll('.mv-cm-item').forEach(x => { x.disabled = false; });
-                        note.textContent = why;
-                        note.classList.add('is-error');
+                    const here = follows && sameFilter(follows, moreOfItem(kind, it.id));
+                    if (here) {
+                        row.classList.add('is-on');
+                        b.setAttribute('aria-current', 'true');
+                        b.title = `This tile follows ${it.name}`;
+                    } else {
+                        b.title = `This tile follows ${it.name}`;
+                        b.addEventListener('click', () => act(followHere, kind, it));
+                    }
+                    const add = document.createElement('button');
+                    add.className = 'mv-cm-add';
+                    add.innerHTML = ICON_PLUS;
+                    add.setAttribute('aria-label', `Add a tile: ${it.name}`);
+                    setOff(add, full, WALL_FULL, `Add a tile that follows ${it.name}`);
+                    add.addEventListener('click', () => {
+                        if (isOff(add)) { say(WALL_FULL, true); return; }
+                        act(addTileOf, kind, it);
                     });
-                    list.appendChild(b);
+                    row.append(b, add);
+                    list.appendChild(row);
                 }
             };
             group('Performers', performers, 'performer');
+            group('Studio', studio ? [studio] : [], 'studio');
+            group(groups.length > 1 ? 'Groups' : 'Group', groups, 'group');
             group('Tags', tags, 'tag');
-            if (!performers.length && !tags.length) { list.textContent = 'No performers or tags.'; note.remove(); }
+            if (!list.childElementCount) { list.textContent = 'No performers, studio, groups or tags.'; note.remove(); }
             placeCellMenu(menu, btn);
         }).catch(() => {
             if (!menu.isConnected) return;
@@ -3807,7 +3905,8 @@
         });
     }
 
-    // What a compact tile's row leaves out: its O, its loop and Remove.
+    // What a compact tile's row leaves out: its O and its loop. (Remove
+    // is at the foot of every tile's menu.)
     function compactMenuRow(cell, id) {
         const row = document.createElement('div');
         row.className = 'mv-cm-row mv-cm-tile';
@@ -3829,7 +3928,7 @@
         const loopBtn = cell.querySelector('.mv-cell-loop-btn');
         if (loopBtn) {
             const say = () => {
-                const l = getLoop(id);
+                const l = filterBackedCells.has(id) ? null : getLoop(id);
                 loop.innerHTML = ICON_LOOP + `<span>${!l ? 'Loop from here' : l.half ? 'End loop here' : 'Stop looping'}</span>`;
                 loop.title = loopBtn.title;
                 loop.classList.toggle('is-active', !!l);
@@ -3837,56 +3936,167 @@
             const loop = btn('mv-cm-loop', '', '', () => { loopBtn.click(); say(); });
             say();
         }
-        btn('mv-cm-remove', ICON_REMOVE + '<span>Remove</span>', 'Remove from the wall', () => {
-            closeCellMenu();
-            removeScene(id);
-        });
         return row;
     }
 
-    // More of: a tile that moves on through a performer's or a tag's scenes,
-    // after `id`, or in its place when the wall is full. Returns why not, or
-    // null.
-    async function addMoreOf(id, kind, entity) {
-        const filter = kind === 'performer' ? { performerId: entity.id } : { tagId: entity.id };
-        const item = { type: 'filter', filter };
+    // ── Steering a tile: Keep this scene, More of ───────────────────────
+    // Each rewrites one stored item, read-modify-write, found as removeScene
+    // finds it, so a change from another device can't make it hit another.
+    const MORE_OF_KEY = { performer: 'performerId', tag: 'tagId', studio: 'studioId', group: 'groupId' };
+    const moreOfItem = (kind, entityId) => ({ type: 'filter', filter: { [MORE_OF_KEY[kind]]: String(entityId) } });
+
+    // Write `entry` over the tile's slot, in the cache now and in config.
+    // Gives the write, and where it went and what was there, for Undo.
+    function rewriteSlot(id, entry) {
+        const ref = slotRefOf(id);
+        const done = { at: -1, was: null, after: null };
+        const change = items => {
+            const k = slotIndexFor(items, ref.id, ref.filterItem, ref.rank);
+            if (k < 0) return null;
+            done.at = k;
+            done.was = items[k];
+            items[k] = entry;
+            done.after = JSON.stringify(items);
+            return items;
+        };
+        const raw = change(getQueue());
+        if (raw) saveQueue(raw);
+        done.wrote = mutateConfigQueue(change);
+        return done;
+    }
+
+    // Keep this scene: a following tile stays on the scene it shows. Its
+    // stored filter becomes the scene's id. `forLoop`: its loop button (or
+    // key) asked, and sets the loop next.
+    function keepScene(id, { forLoop = false } = {}) {
+        const item = filterBackedCells.get(id);
+        if (!item || isImageKey(id) || isNoneKey(id) || !queue.includes(id)) return;
+        const done = rewriteSlot(id, id);
+        filterBackedCells.delete(id);
+        cellFor(id)?._mvKind?.();
+        refreshShuffleBtn();
+        const back = () => {
+            if (forLoop) clearLoop(id);
+            if (queue.includes(id) && !filterBackedCells.has(id)) {
+                filterBackedCells.set(id, item);
+                cellFor(id)?._mvKind?.();
+                refreshShuffleBtn();
+                return true;
+            }
+            return false;
+        };
+        done.wrote.then(st => {
+            if (st !== 'failed') return;
+            back();
+            showUndo(`Stash did not answer, so the tile still follows ${sourceLabel(item)}.`, null);
+        });
+        showUndo(forLoop ? 'Kept this scene for its loop.' : 'Kept this scene.', async () => {
+            const no = await undoStored(done.wrote, () => done.after, items => { items[done.at] = done.was; return items; });
+            if (no) return no;
+            if (!back()) resyncFromCache();
+            return `The tile follows ${sourceLabel(item)} again.`;
+        });
+    }
+
+    // More of X, on its name: this tile follows X. A scene tile plays on
+    // (X is in its scene) and moves on through X's scenes; an image clip,
+    // which can't move on, gives its place to one of X's scenes now.
+    // Returns why not, or null.
+    async function followHere(id, kind, entity) {
+        const item = moreOfItem(kind, entity.id);
         rememberName(kind, entity.id, entity.name);
+        const before = filterBackedCells.get(id) || null;
+        if (before && sameFilter(before, item)) return null;
+        if (!queue.includes(id)) return 'The wall changed meanwhile. Try again.';
+        const inPlace = !isImageKey(id) && !!cellFor(id)?.querySelector(':scope > video');
+        let pick = id;
+        if (!inPlace) {
+            [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]), { strict: true });
+            if (!pick) return `No scenes of ${entity.name} that aren't on the wall already.`;
+            if (!queue.includes(id) || queue.includes(pick)) return 'The wall changed meanwhile. Try again.';
+        }
+        const done = rewriteSlot(id, { type: 'filter', filter: { ...item.filter } });
+        if (inPlace) {
+            filterBackedCells.set(id, item);
+            cellFor(id)?._mvKind?.();
+            refreshShuffleBtn();
+        } else {
+            queue[queue.indexOf(id)] = pick;
+            filterBackedCells.delete(id);
+            filterBackedCells.set(pick, item);
+            await loadSceneMeta([pick]);
+            render();
+        }
+        const back = () => {
+            if (inPlace && queue.includes(id) && sameFilter(filterBackedCells.get(id), item)) {
+                if (before) filterBackedCells.set(id, before); else filterBackedCells.delete(id);
+                cellFor(id)?._mvKind?.();
+                refreshShuffleBtn();
+                return true;
+            }
+            if (!inPlace && queue.includes(pick) && !queue.includes(id)) {
+                queue[queue.indexOf(pick)] = id;
+                filterBackedCells.delete(pick);
+                if (before) filterBackedCells.set(id, before);
+                render();
+                return true;
+            }
+            return false;
+        };
+        done.wrote.then(st => {
+            if (st !== 'failed') return;
+            back();
+            showUndo(`Stash did not answer, so the tile does not follow ${entity.name}.`, null);
+        });
+        showUndo(`This tile follows ${sourceLabel(item)} now.`, async () => {
+            const no = await undoStored(done.wrote, () => done.after, items => { items[done.at] = done.was; return items; });
+            if (no) return no;
+            if (!back()) resyncFromCache();
+            return before ? `The tile follows ${sourceLabel(before)} again.` : inPlace ? 'The tile stays on its scene again.' : 'The tile is back as it was.';
+        });
+        return null;
+    }
+
+    // The + on a More of row: a new tile after this one, following X.
+    // Greyed on a full wall. Returns why not, or null.
+    async function addTileOf(id, kind, entity) {
+        const item = moreOfItem(kind, entity.id);
+        rememberName(kind, entity.id, entity.name);
+        if (getQueue().length >= MAX_TILES) return WALL_FULL;
         const [pick] = await resolveFilterScenes(item, 1, new Set([...queue, ...pickedAhead()]), { strict: true });
         if (!pick) return `No scenes of ${entity.name} that aren't on the wall already.`;
         const idx = queue.indexOf(id);
         if (idx < 0 || queue.includes(pick)) return 'The wall changed meanwhile. Try again.';
         const ref = slotRefOf(id);
-        const slot = () => ({ type: 'filter', filter: { ...filter } });
-        // Full by the stored queue, not the tiles: a filter slot that found
-        // nothing has no tile but still takes one of the 16 places.
-        const full = getQueue().length >= MAX_TILES;
-        // The same change to the local cache and, read-modify-write, to config.
+        const done = { at: -1, after: null };
         const change = items => {
+            if (items.length >= MAX_TILES) return null;
             const k = slotIndexFor(items, ref.id, ref.filterItem, ref.rank);
-            if (full) {
-                if (k < 0) return null;
-                items[k] = slot();
-            } else {
-                if (items.length >= MAX_TILES) return null;
-                items.splice(k < 0 ? items.length : k + 1, 0, slot());
-            }
+            done.at = k < 0 ? items.length : k + 1;
+            items.splice(done.at, 0, { type: 'filter', filter: { ...item.filter } });
+            done.after = JSON.stringify(items);
             return items;
         };
         const raw = change(getQueue());
-        if (!raw) return 'The wall changed meanwhile. Try again.';
+        if (!raw) return WALL_FULL;
         saveQueue(raw);
-        mutateConfigQueue(change);
-        if (full) {
-            // As when a tile moves on: the new scene keeps this one's sound.
-            queue[idx] = pick;
-            filterBackedCells.delete(id);
-            if (unmutedIds.has(id)) { unmutedIds.delete(id); unmutedIds.add(pick); }
-        } else {
-            queue.splice(idx + 1, 0, pick);
-        }
+        const wrote = mutateConfigQueue(change);
+        queue.splice(idx + 1, 0, pick);
         filterBackedCells.set(pick, item);
         await loadSceneMeta([pick]);
         render();
+        showUndo(`Added a tile: ${sourceLabel(item)}.`, async () => {
+            const no = await undoStored(wrote, () => done.after, items => { items.splice(done.at, 1); return items; });
+            if (no) return no;
+            if (queue.includes(pick) && sameFilter(filterBackedCells.get(pick), item)) {
+                queue.splice(queue.indexOf(pick), 1);
+                filterBackedCells.delete(pick);
+                unmutedIds.delete(pick);
+                tileHistory.delete(pick);
+                render();
+            } else resyncFromCache();
+            return 'The tile is off the wall again.';
+        });
         return null;
     }
 
@@ -3928,13 +4138,8 @@
             }
             const done = [], applied = [];
             for (const [id, newId] of moves) {
-                const qIdx = queue.indexOf(id);
-                if (qIdx < 0 || queue.includes(newId)) continue;
-                const item = filterBackedCells.get(id);
-                filterBackedCells.delete(id);
-                filterBackedCells.set(newId, item);
-                if (unmutedIds.has(id)) { unmutedIds.delete(id); unmutedIds.add(newId); }
-                queue[qIdx] = newId;
+                if (!queue.includes(id) || queue.includes(newId)) continue;
+                retile(id, newId, true);
                 done.push(newId);
                 applied.push([id, newId]);
             }
@@ -3959,13 +4164,8 @@
         if (JSON.stringify(items) !== before) return UNDO_CHANGED;
         const back = [];
         for (const [oldId, newId] of applied) {
-            const i = queue.indexOf(newId);
-            if (i < 0 || queue.includes(oldId) || advancing.has(newId)) continue;   // moved on since
-            const item = filterBackedCells.get(newId);
-            filterBackedCells.delete(newId);
-            filterBackedCells.set(oldId, item);
-            if (unmutedIds.has(newId)) { unmutedIds.delete(newId); unmutedIds.add(oldId); }
-            queue[i] = oldId;
+            if (!queue.includes(newId) || queue.includes(oldId) || advancing.has(newId)) continue;   // moved on since
+            retile(newId, oldId, false);
             back.push(oldId);
         }
         if (!back.length) return 'Those tiles have moved on since, so Undo left them.';
@@ -4666,6 +4866,8 @@
             if (cid && !existing.has(cid)) existing.set(cid, cell); // canonical = first cell per id
         }
         const queueSet = new Set(queue);
+        for (const cell of grid.children) if (queueSet.has(cell.dataset.sceneId)) cell._mvKind?.();
+        for (const k of [...tileHistory.keys()]) if (!queueSet.has(k)) tileHistory.delete(k);
         // The only tile, for a crossfade into the one replacing it.
         const soleOld = crossfadeMs() > 0 && grid.children.length === 1 ? grid.children[0] : null;
         const created = [];   // this pass's new videos
@@ -4777,9 +4979,7 @@
             video.playsInline = true;
             video.disablePictureInPicture = true;
 
-            if (isFilterBacked) {
-                video.addEventListener('ended', () => advanceFilterCell(id));
-            }
+            video.addEventListener('ended', () => { if (filterBackedCells.has(id)) advanceFilterCell(id); });
 
             // ── Stall recovery (loop-proof) ──────────────────────────────
             // Re-source a stalled/errored stream from the effective playhead,
@@ -4822,7 +5022,7 @@
                     // different scene (a fresh cell with a fresh budget); fixed
                     // cells just stop on the last frame.
                     gaveUp = true;
-                    if (isFilterBacked) advanceFilterCell(id);
+                    if (filterBackedCells.has(id)) advanceFilterCell(id);
                     return;
                 }
                 recoveryCount++;
@@ -4913,19 +5113,24 @@
             sceneTitleEl.href = `/scenes/${id}`;
             sceneTitleEl.target = '_blank';
             sceneTitleEl.rel = 'noopener';
-            if (isFilterBacked) {
-                // The source first, the scene second and smaller.
+            // A following tile: the source first, the scene second and smaller.
+            const paintTitle = () => {
+                const item = filterBackedCells.get(id);
+                const title = scenes[id]?.title || id;
+                sceneTitleEl.classList.toggle('mv-cell-title--source', !!item);
+                if (!item) { if (sceneTitleEl.childElementCount || sceneTitleEl.textContent !== title) sceneTitleEl.textContent = title; return; }
+                const words = sourceLabel(item, id);
+                const was = sceneTitleEl.querySelector('.mv-filter-label');
+                if (was && was.textContent === words) return;
                 const label = document.createElement('span');
                 label.className = 'mv-filter-label';
-                label.textContent = sourceLabel(filterBackedCells.get(id), id);
+                label.textContent = words;
                 const scene = document.createElement('span');
                 scene.className = 'mv-cell-scene';
-                scene.textContent = scenes[id]?.title || id;
-                sceneTitleEl.classList.add('mv-cell-title--source');
-                sceneTitleEl.append(label, scene);
-            } else {
-                sceneTitleEl.textContent = scenes[id]?.title || id;
-            }
+                scene.textContent = title;
+                sceneTitleEl.replaceChildren(label, scene);
+            };
+            paintTitle();
             sceneTitleEl.addEventListener('click', e => e.stopPropagation());
 
             // Controls row
@@ -4982,7 +5187,8 @@
             });
 
             // A/B loop: badge (bottom-left of the overlay) plus a button that
-            // cycles A -> B -> off. Filter cells get neither, their scene changes.
+            // cycles A -> B -> off. On a following tile it keeps the scene
+            // first: a loop is for staying.
             const loopBadge = document.createElement('span');
             loopBadge.className = 'mv-loop-badge';
             loopBadge.innerHTML = ICON_LOOP + '<span class="mv-loop-badge-text"></span>';
@@ -4993,16 +5199,17 @@
             loopBtn.innerHTML = ICON_LOOP;
             loopBtn.addEventListener('click', e => {
                 e.stopPropagation();
+                if (filterBackedCells.has(id)) { keepScene(id, { forLoop: true }); clearLoop(id); }
                 cycleLoopButton(id, video);
             });
 
             const prevBtn = document.createElement('button');
             prevBtn.className = 'mv-cell-skip-btn mv-cell-prev';
             prevBtn.innerHTML = ICON_PREV;
-            prevBtn.title = 'Restart video';
+            prevBtn.title = isFilterBacked ? PREV_TITLE_FOLLOWS : PREV_TITLE;
             prevBtn.addEventListener('click', e => {
                 e.stopPropagation();
-                seekToStart(id, video);
+                previousScene(id, video);
             });
 
             const nextBtn = document.createElement('button');
@@ -5012,7 +5219,7 @@
             setOff(nextBtn, !isFilterBacked, STAYS_NO_NEXT, 'Next scene');
             nextBtn.addEventListener('click', e => {
                 e.stopPropagation();
-                if (isFilterBacked) advanceFilterCell(id);
+                if (filterBackedCells.has(id)) advanceFilterCell(id);
                 else showHint(nextBtn, STAYS_NO_NEXT);
             });
 
@@ -5021,8 +5228,7 @@
             centerControls.append(prevBtn, playPauseBtn, nextBtn);
 
             const moreBtn = makeMoreButton(cell);
-            if (isFilterBacked) controls.append(oBtn, moreBtn, audioBtn, removeBtn);
-            else                controls.append(loopBadge, oBtn, loopBtn, moreBtn, audioBtn, removeBtn);
+            controls.append(loopBadge, oBtn, loopBtn, moreBtn, audioBtn, removeBtn);
             overlay.append(sceneTitleEl, centerControls, controls);
 
             // Volume popup (direct child of cell, not overlay)
@@ -5098,7 +5304,7 @@
             // Repaint the loop chrome. `preview` overrides the stored loop while
             // a mark is being dragged.
             const syncLoop = (preview) => {
-                const l = preview || (isFilterBacked ? null : getLoop(id));
+                const l = preview || (filterBackedCells.has(id) ? null : getLoop(id));
                 cell.classList.toggle('mv-looping', !!l);
                 const duration = sceneDuration(id, video);
                 if (l && duration) {
@@ -5122,12 +5328,25 @@
                 }
             };
             cell._mvSyncLoop = syncLoop;
+            let follows = isFilterBacked;
+            cell._mvKind = () => {
+                const now = filterBackedCells.has(id);
+                paintTitle();
+                if (now === follows) return;
+                follows = now;
+                cell.classList.toggle('mv-cell--filter', now);
+                setOff(nextBtn, !now, STAYS_NO_NEXT, 'Next scene');
+                prevBtn.title = now ? PREV_TITLE_FOLLOWS : PREV_TITLE;
+                if (!now && cell._mvAuto) { cell._mvAuto.bar?.remove(); cell._mvAuto = null; }
+                applyLoopState(id, video);
+                syncLoop();
+            };
 
             // Two no-op buffer seeks in a row means this stream won't seek
             // backwards at all, so stop trying and pay for a ?start= reload.
             let loopSeekAttempts = 0;
             const enforceLoop = () => {
-                const l = isFilterBacked ? null : getLoop(id);
+                const l = filterBackedCells.has(id) ? null : getLoop(id);
                 if (!l) return;
                 if (effectivePlayhead(video, id) < l.b - LOOP_EPSILON) {
                     loopSeekAttempts = 0;
@@ -5154,7 +5373,7 @@
             // B at the end of the scene (or of a partial ?start= stream) ends
             // instead of crossing B, so restart from A here too.
             video.addEventListener('ended', () => {
-                const l = isFilterBacked ? null : getLoop(id);
+                const l = filterBackedCells.has(id) ? null : getLoop(id);
                 if (l) jumpToLoopStart(id, video, l.a);
             });
 
@@ -5162,7 +5381,7 @@
                 if (activeSeek && activeSeek.id === id) return;
                 const duration = totalDuration(id, video);
                 if (duration) seekFill.style.transform = 'scaleX(' + (effectivePlayhead(video, id) / duration) + ')';
-                if (!activeLoopDrag || activeLoopDrag.id !== id) paintLoopProgress(isFilterBacked ? null : getLoop(id));
+                if (!activeLoopDrag || activeLoopDrag.id !== id) paintLoopProgress(filterBackedCells.has(id) ? null : getLoop(id));
             };
 
             video.addEventListener('timeupdate', () => {

@@ -117,11 +117,11 @@ The wall is shared across tabs — changes on one tab are immediately reflected 
 | Seekbar (bottom of tile) | Scrub to any position (see [Seeking](#seeking)) |
 | Volume button | Open the tile's volume slider |
 | Mute All (top bar) | Mute / unmute all scenes simultaneously |
-| **⏮** button | Restart the current scene from the beginning |
+| **⏮** button | Back to the start of the scene. On a moving tile, in the first 3 seconds (so also when pressed twice), back to the scene it showed before, as in a music player |
 | **⏭** button | On a moving tile: go on to the next scene. Greyed on your picks, which stay on their scene |
 | **O** button | Increment the scene's O counter |
 | Loop button | Set the loop start, then the loop end, then clear (see [A/B Loops](#ab-loops)) |
-| **⋯** button | Tile menu: Rotate, Flip and More of (see [Tile Menu](#tile-menu)) |
+| **⋯** button | Tile menu: Keep this scene, Rotate, Flip, More of and Remove tile (see [Tile Menu](#tile-menu)) |
 | **O All** (top bar) | Add an O to every scene on the wall (see [Undo](#undo)) |
 | **✕** button | Take the tile off the wall |
 | Pause All (top bar) | Play / pause all scenes simultaneously |
@@ -141,7 +141,7 @@ The tile with active audio is highlighted with an orange outline.
 
 ### On a Phone
 
-On a touch screen each tile shows its label, and a tap brings up the rest of its controls; tap again to use one. They fade after 3 seconds, or tap the picture to put them away. A tile narrower than 200 pixels keeps only **⋯** and the volume button in its row; its **O**, loop and **Remove** are at the top of its menu.
+On a touch screen each tile shows its label, and a tap brings up the rest of its controls; tap again to use one. They fade after 3 seconds, or tap the picture to put them away. A tile narrower than 200 pixels keeps only **⋯** and the volume button in its row; its **O** and loop are at the top of its menu, and **Remove tile** is at the foot of every tile's menu.
 
 On a phone the top bar keeps the dice, **Auto** and **⋯**. **⋯** holds the rest: Pause all, Mute all, Next all, O all, Focus, Full screen (where the browser allows it), Settings and **Clear the wall**, which takes every tile off with **Undo** for a few seconds. Menus open from the bottom of the screen.
 
@@ -199,7 +199,7 @@ Once a range is set:
 
 Loops are saved per scene in your browser and come back when you reopen the player, so a wall you set up once can be reopened as-is. A looping scene always reopens at **A** rather than at a saved resume position. **Settings → Saved A/B Loops** shows how many scenes have one and can clear them all at once.
 
-Moving tiles don't take a loop: their scene changes as they go on, so a saved range would apply to the wrong video.
+A loop is for staying, so setting one on a moving tile keeps its scene first, as **Keep this scene** does, with the note "Kept this scene for its loop." **Undo** there clears the loop and lets the tile move on again.
 
 > Looping a **transcoded** stream normally reuses what the browser has already buffered, which costs nothing. If the stream can't seek backwards, the tile has to re-request the transcode at **A** on every pass, and that is rate-limited to avoid hammering your server: a very short loop may overshoot its end slightly. Enabling **Direct Play** in Settings avoids this entirely where your files play natively.
 
@@ -211,11 +211,14 @@ The new order is saved, so it is the order you get the next time you open the pl
 
 ### Tile Menu
 
-The **⋯** button on each tile opens its menu, for the things you do less often.
+The **⋯** button on each tile opens its menu, for the things you do less often. From the top:
 
-- On a tile too narrow for its row: its **O**, its loop and **Remove**.
+- The scene's title, which opens it in Stash, and on a moving tile what it follows.
+- On a tile too narrow for its row: its **O** and its loop.
+- **Keep this scene** (moving tiles only): the tile stops moving on and stays on the scene it shows, as one of your picks. **Undo** in the note at the bottom lets it move on again.
 - **Rotate** and **Flip** (see below).
-- **More of** lists the scene's performers and tags. Pick one and a new moving tile goes up next to this one, labelled with that name and playing their scenes one after another. When the wall is full (16), the new tile takes this one's place. It is saved with the wall like any moving tile.
+- **More of** lists the scene's performers, studio, groups and tags. Tap a name and this tile follows it: it plays on, and when the scene ends it goes on through that name's scenes. On an image clip, one of their scenes takes the clip's place at once. The **+** at the end of a row adds a new tile after this one that follows the name instead, and is greyed when the wall is full (16). Either is saved with the wall, and **Undo** in the note at the bottom puts it back.
+- **Remove tile** at the foot.
 
 ### Next all
 

@@ -521,11 +521,11 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
 .mv-cell-remove:hover { color: #ef4444; }
 .mv-cell-more-btn.is-open { background: rgba(0,0,0,0.9); color: var(--mv-accent); }
 
-/* ── Cell menu (Rotate, Flip, More of) ────────────────────────────────────── */
+/* ── Cell menu (the scene, Keep, Rotate, Flip, More of, Remove) ──────────── */
 #mv-cell-menu {
     position: fixed;
     z-index: 200;
-    width: 220px;
+    width: 272px;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: #444 transparent;
@@ -539,6 +539,8 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
     box-shadow: 0 8px 24px rgba(0,0,0,0.5);
     backdrop-filter: blur(6px);
 }
+/* A long list scrolls the menu; nothing in it squeezes to fit. */
+#mv-cell-menu > * { flex-shrink: 0; }
 .mv-cm-row { display: flex; gap: 6px; margin-bottom: 6px; }
 .mv-cm-btn {
     flex: 1;
@@ -587,6 +589,48 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
 .mv-cm-item:disabled { opacity: 0.5; cursor: default; }
 .mv-cm-note { padding: 6px 4px 0; font-size: 11px; line-height: 1.3; color: #777; }
 .mv-cm-note.is-error { color: var(--mv-accent); }
+.mv-cm-title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    padding: 2px 4px 0;
+    color: #eee;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+.mv-cm-title:hover { color: var(--mv-accent); text-decoration: underline; }
+.mv-cm-follows { padding: 2px 4px 6px; font-size: 11px; line-height: 1.3; color: #999; }
+.mv-cm-title + .mv-cm-row, .mv-cm-title + .mv-cm-tile { margin-top: 6px; }
+.mv-cm-keep { flex: 1.7; white-space: nowrap; }
+.mv-cm-entry { display: flex; align-items: center; margin: 0 -4px; border-radius: 4px; }
+.mv-cm-entry .mv-cm-item { flex: 1; min-width: 0; margin: 0; }
+.mv-cm-entry.is-on .mv-cm-item { color: var(--mv-accent); cursor: default; }
+.mv-cm-entry.is-on .mv-cm-item:hover { background: none; }
+.mv-cm-add {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 26px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    color: #999;
+    cursor: pointer;
+}
+.mv-cm-add svg { width: 12px; height: 12px; }
+.mv-cm-add:hover { background: var(--mv-accent-tint); color: #fff; }
+.mv-cm-add.mv-off { opacity: 0.35; cursor: default; }
+.mv-cm-add.mv-off:hover { background: none; color: #999; }
+.mv-cm-add:disabled, .mv-cm-item:disabled { opacity: 0.5; cursor: default; }
+.mv-cm-btn.mv-cm-remove { flex: none; margin-top: 8px; }
+.mv-cm-btn.mv-cm-remove:hover { color: #ef4444; }
 
 /* ── Filter card title label ───────────────────────────────────────────────── */
 
@@ -1058,6 +1102,10 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
 .mv-sheet .mv-menu-roll-btn { min-height: 44px; font-size: 15px; }
 .mv-sheet .mv-cm-btn svg { width: 16px; height: 16px; }
 .mv-sheet .mv-cm-group { font-size: 12px; padding-top: 10px; }
+.mv-sheet .mv-cm-add { min-height: 44px; width: 52px; }
+.mv-sheet .mv-cm-add svg { width: 16px; height: 16px; }
+.mv-sheet .mv-cm-title { font-size: 16px; }
+.mv-sheet .mv-cm-follows { font-size: 13px; }
 .mv-sheet .mv-cm-note, .mv-sheet .mv-auto-menu-hint { font-size: 13px; }
 
 /* ── Empty state ───────────────────────────────────────────────────────────── */
