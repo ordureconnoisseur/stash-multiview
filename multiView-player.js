@@ -25,6 +25,9 @@
     const MAX_RECOVERIES = 3;
     const SUSTAINED_PLAY_MS = 20000;
     const SEEKING_SPINNER_DELAY_MS = 350;
+    // Seconds a tile plays in view with its sound running and no frame shown
+    // before it moves to the transcode (see the picture watch in render).
+    const NO_PICTURE_AFTER_S = 2.5;
     // When a render adds several cells at once (initial load, Add),
     // ramp their stream starts apart by this much per cell instead of firing
     // all N transcode requests at the same instant — a simultaneous burst
@@ -2512,18 +2515,40 @@
 
     // �"?�"? Stream selection �"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?�"?
 
+    // Scenes that played their sound over a black tile on this page, and
+    // their codecs: they take the transcode from then on, whatever Direct
+    // Play or the quality says. A codec that showed a picture here is not
+    // held against the others, and H.264 never is: Stash's label lags behind
+    // a file re-encoded in place, so a failing "h264" is some other codec.
+    const noPictureScenes = new Set();
+    const noPictureCodecs = new Set();
+    const pictureCodecs = new Set();
+    function showsNoPicture(id) {
+        const codec = scenes[id]?.codec;
+        return noPictureScenes.has(sceneOf(id)) || (!!codec && noPictureCodecs.has(codec));
+    }
+    function noteNoPicture(id) {
+        noPictureScenes.add(sceneOf(id));
+        const codec = scenes[id]?.codec;
+        if (codec && codec !== 'h264' && !pictureCodecs.has(codec)) noPictureCodecs.add(codec);
+    }
+
     function pickStream(id) {
         const s = scenes[id]?.streams;
         if (!s) return `/scene/${id}/stream`;
         const direct = s.direct || `/scene/${id}/stream`;
+        const blind = showsNoPicture(id);
 
-        if (playerSettings.directPlay) return direct;
+        if (playerSettings.directPlay && !blind) return direct;
 
         const count = queue.length;
         const gridKey = count <= 1 ? 1 : count <= 2 ? 2 : count <= 4 ? 4 : count <= 6 ? 6 : count <= 9 ? 9 : count <= 12 ? 12 : 16;
-        const preferred = playerSettings.quality[gridKey] || 'webm720';
+        let preferred = playerSettings.quality[gridKey] || 'webm720';
 
-        if (preferred === 'direct') return direct;
+        if (preferred === 'direct') {
+            if (!blind) return direct;
+            preferred = DEFAULT_QUALITY[gridKey];
+        }
 
         const res = preferred.replace(/^(webm|mp4)/, '');
         const exact = s[preferred] || s['webm' + res] || s['mp4' + res];
@@ -2532,7 +2557,7 @@
         // falls back to its original file. If this browser can't decode that
         // (HEVC in Chromium or Firefox on Linux: sound over a black tile),
         // take the transcode at the clip's own size, or the next smaller one.
-        if (!canPlayOriginal(scenes[id].codec)) {
+        if (blind || !canPlayOriginal(scenes[id].codec)) {
             const [fmt, other] = preferred.startsWith('mp4') ? ['mp4', 'webm'] : ['webm', 'mp4'];
             if (s[fmt + 'Src'] || s[other + 'Src']) return s[fmt + 'Src'] || s[other + 'Src'];
             const sizes = ['1080', '720', '480', '360'];
@@ -5380,6 +5405,60 @@
                 }, SUSTAINED_PLAY_MS);
             });
             video.addEventListener('error', recoverVideo);
+
+            // ── Sound over a black tile ──────────────────────────────────
+            // A browser that can't decode the picture (HEVC in Chromium on
+            // Linux without VA-API, say) plays the sound over a black tile:
+            // the clock runs, no frame comes and no error fires. A tile that
+            // plays like that for a few seconds moves to Stash's transcode
+            // from where it is. Only while it plays in view in a visible page:
+            // a paused tile or a background tab shows no frames either.
+            let pictureSettled = isTranscodeSrc;
+            let framesSeen = 0, blindFor = 0, lastClock = null, frameAsked = false;
+            const askForFrame = () => {
+                if (frameAsked || !video.requestVideoFrameCallback) return;
+                frameAsked = true;
+                video.requestVideoFrameCallback(() => { frameAsked = false; framesSeen++; });
+            };
+            const framesShown = () => {
+                if (framesSeen) return true;
+                const q = video.getVideoPlaybackQuality?.();
+                return q ? q.totalVideoFrames > 0 : !video.requestVideoFrameCallback;
+            };
+            if (!pictureSettled) askForFrame();
+            video.addEventListener('loadstart', () => {
+                framesSeen = 0; blindFor = 0; lastClock = null;
+                pictureSettled = isTranscodeUrl(video.getAttribute('src') || '');
+                if (!pictureSettled) askForFrame();
+            });
+            video.addEventListener('timeupdate', () => {
+                if (pictureSettled || cellTornDown) return;
+                const now = video.currentTime;
+                const step = lastClock == null ? 0 : now - lastClock;
+                lastClock = now;
+                if (video.paused || video.seeking || document.visibilityState !== 'visible' || !video.getClientRects().length) {
+                    blindFor = 0;
+                    return;
+                }
+                if (video.videoWidth > 0 && framesShown()) {
+                    pictureSettled = true;
+                    const codec = scenes[id]?.codec;
+                    if (codec) pictureCodecs.add(codec);
+                    return;
+                }
+                if (step > 0 && step < 1) blindFor += step;
+                if (blindFor < NO_PICTURE_AFTER_S) return;
+                pictureSettled = true;
+                noteNoPicture(id);
+                const next = pickStream(id);
+                if (!isTranscodeUrl(next)) return; // no transcode on offer: the sound plays on
+                const t = effectivePlayhead(video, id);
+                showSpinner(cell);
+                seekBases.set(id, t > 0 ? t : 0);
+                video.src = t > 0 ? withStart(next, t) : next;
+                applyLoopState(id, video);
+                video.play().catch(() => {});
+            });
             // The tile's timers stop, and no recovery starts; the video plays
             // on (a crossfade's old one, see crossfadeOut).
             video._mvRetire = () => {
