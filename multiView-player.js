@@ -55,7 +55,10 @@
     // enter its "seek zone" (bar grows, controls lift, time readout appears).
     // Measured in JS because the overlay covers the bar's hit strip; see the
     // .mv-seek-zone rules in the stylesheet for why :hover cannot do this.
-    const SEEK_ZONE_PX = 34;
+    // The strip under a tile's buttons: the seek bar's zone. The buttons sit
+    // above it for good (the overlay's bottom padding), so nothing moves when
+    // the bar grows and a button never slips out from under the pointer.
+    const SEEK_ZONE_PX = 20;
 
     // A/B loops. Per-scene [A, B] range that a cell replays forever instead of
     // playing the whole scene. Stored per scene id in localStorage, no TTL (a
