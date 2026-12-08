@@ -1453,8 +1453,6 @@
         const next = bar('mv-shuffle-btn');
         fromBar('mv-shuffle-btn', 'Next all', isOff(next) ? NEXT_ALL_NONE.replace(/^Next all: /, '') : '');
         fromBar('mv-o-all-btn', 'O all');
-        const focus = fromBar('mv-focus-btn', 'Focus');
-        focus.classList.toggle('is-on', !!playerSettings.focusMode);
         if (document.fullscreenEnabled) fromBar('mv-fullscreen-btn', sayButton(bar('mv-fullscreen-btn').title));
         fromBar('mv-settings-btn', 'Settings');
         if (getQueue().length) row(ICON_REMOVE, 'Clear the wall', clearWall).classList.add('mv-sheet-row--clear');
@@ -1910,12 +1908,11 @@
         { id: 'seekForward',    label: 'Seek forward (hovered)',  run: e => nudgeHovered(e, 1) },
         { id: 'rotateHover',    label: 'Rotate (hovered)',        run: e => turnCell(hoveredCell(e), 1, false) },
         { id: 'flipHover',      label: 'Flip (hovered)',          run: e => turnCell(hoveredCell(e), 0, true) },
-        { id: 'focus',          label: 'Toggle Focus Mode',       run: () => toggleFocusMode() },
         { id: 'fullscreen',     label: 'Toggle Full Screen',      run: () => toggleFullscreen() },
         { id: 'roulette',       label: 'Open the Add panel',      run: () => openMenuPanel() },
         { id: 'shuffle',        label: 'Next all',                run: () => shuffleWall() },
     ];
-    const DEFAULT_KEYBINDS = { playPauseHover: '', muteHover: 'Mouse1', oHover: '', loopSetA: 'a', loopSetB: 'b', loopClear: 'l', seekBack: 'ArrowLeft', seekForward: 'ArrowRight', rotateHover: 'r', flipHover: '', focus: 'f', fullscreen: '', roulette: '', shuffle: '' };
+    const DEFAULT_KEYBINDS = { playPauseHover: '', muteHover: 'Mouse1', oHover: '', loopSetA: 'a', loopSetB: 'b', loopClear: 'l', seekBack: 'ArrowLeft', seekForward: 'ArrowRight', rotateHover: 'r', flipHover: '', fullscreen: 'f', roulette: '', shuffle: '' };
     // Targets where a non-left button keeps its native meaning, so a mouse
     // shortcut must NOT fire over them: links (middle-click opens a new tab) and
     // the settings/menu/volume panels (which contain their own controls). NOTE:
@@ -2035,7 +2032,6 @@
             directPlay: saved.directPlay === false && !saved.directPlay317 ? true : (saved.directPlay ?? true),
             directPlay317: true,
             quality: { ...DEFAULT_QUALITY, ...(saved.quality || {}) },
-            focusMode: saved.focusMode ?? false,
             wheelSeek: saved.wheelSeek ?? false,
             invertWheelSeek: saved.invertWheelSeek ?? false,
             // Initial gain applied to every cell (0–2 → 0–200%). sashi: 100% is
@@ -2071,23 +2067,6 @@
 
     function savePlayerSettings() {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(playerSettings));
-    }
-
-    function applyFocusMode(enabled) {
-        document.body.classList.toggle('mv-focus', enabled);
-        document.getElementById('mv-focus-btn')?.classList.toggle('active', enabled);
-        if (enabled) {
-            applyJustifiedLayout();
-        } else {
-            clearJustifiedLayout();
-            detectAndApplyOrientation();
-        }
-    }
-
-    function toggleFocusMode() {
-        playerSettings.focusMode = !playerSettings.focusMode;
-        savePlayerSettings();
-        applyFocusMode(playerSettings.focusMode);
     }
 
     function applyFullscreenIcon() {
@@ -4762,22 +4741,9 @@
         return getTurn(cell.dataset.sceneId).r % 2 ? h / w : w / h;
     }
 
+    // The wall is laid out again: a tile's shape is known, or changed.
     function detectAndApplyOrientation() {
-        if (playerSettings.focusMode) {
-            applyJustifiedLayout();
-            return;
-        }
-        const aspects = [...document.querySelectorAll('#mv-grid > .mv-cell')].map(cellAspect).filter(a => a != null);
-        if (!aspects.length) return;
-
-        const portraitCount = aspects.filter(a => a < 1).length;
-        const isPortrait = portraitCount > aspects.length / 2;
-
-        const grid = document.getElementById('mv-grid');
-        const expectedLayout = autoLayout(queue.length, isPortrait);
-        if (grid && grid.className !== 'layout-' + expectedLayout) {
-            grid.className = 'layout-' + expectedLayout;
-        }
+        applyJustifiedLayout();
     }
 
     // Focus mode's layout. Tiles go in rows, in wall order; a row holds tiles
@@ -4962,7 +4928,6 @@
     }
 
     function applyJustifiedLayout() {
-        if (!playerSettings.focusMode) return;
         const grid = document.getElementById('mv-grid');
         if (!grid) return;
         const cells = [...grid.querySelectorAll('.mv-cell')];
@@ -4980,12 +4945,6 @@
             cell.style.top    = p.top    + 'px';
             cell.style.width  = p.width  + 'px';
             cell.style.height = p.height + 'px';
-        });
-    }
-
-    function clearJustifiedLayout() {
-        document.querySelectorAll('.mv-cell').forEach(cell => {
-            cell.style.left = cell.style.top = cell.style.width = cell.style.height = '';
         });
     }
 
@@ -6985,7 +6944,9 @@
             savePlayerSettings();
             showDirectPlayNote();
         }
-        applyFocusMode(playerSettings.focusMode);
+        // The wall is always laid out to its videos' shapes, edge to edge,
+        // the bar showing while the pointer moves (what was Focus Mode).
+        document.body.classList.add('mv-focus');
 
         // Seed the local cache from the authoritative config before
         // resolving the wall, so the player opens on the live queue.
@@ -6995,7 +6956,6 @@
         document.getElementById('mv-playpause-all-btn').addEventListener('click', playPauseAll);
         document.getElementById('mv-mute-all-btn').addEventListener('click', toggleMuteAll);
         document.getElementById('mv-o-all-btn').addEventListener('click', incrementAllO);
-        document.getElementById('mv-focus-btn').addEventListener('click', toggleFocusMode);
         document.getElementById('mv-fullscreen-btn').addEventListener('click', toggleFullscreen);
         document.getElementById('mv-settings-btn').addEventListener('click', openSettingsModal);
         document.getElementById('mv-roulette-btn').addEventListener('click', openMenuPanel);
@@ -7057,9 +7017,7 @@
             const rightBound = KEYBIND_ACTIONS.some(a => playerSettings.keybinds[a.id] === 'Mouse2');
             if (rightBound) e.preventDefault();
         });
-        window.addEventListener('resize', () => {
-            if (playerSettings.focusMode) applyJustifiedLayout();
-        });
+        window.addEventListener('resize', () => applyJustifiedLayout());
 
         document.addEventListener('pointerdown', startSwapDrag);
         document.addEventListener('pointermove', moveSwapDrag);

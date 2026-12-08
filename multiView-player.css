@@ -91,7 +91,7 @@ html, body {
     #mv-topbar { gap: 6px; padding: 0 8px; }
     #mv-back-btn { font-size: 0; gap: 0; padding: 6px; }
     #mv-topbar .mv-topbar-sep { display: none; }
-    #mv-playpause-all-btn, #mv-mute-all-btn, #mv-o-all-btn, #mv-focus-btn,
+    #mv-playpause-all-btn, #mv-mute-all-btn, #mv-o-all-btn,
     #mv-fullscreen-btn, #mv-shuffle-btn, #mv-settings-btn { display: none; }
     #mv-roulette-btn { order: 1; }
     #mv-auto-btn { order: 2; }
@@ -119,7 +119,6 @@ html, body {
 .mv-topbar-icon-btn svg { width: 13px; height: 13px; }
 .mv-topbar-icon-btn:disabled { opacity: 0.35; cursor: default; }
 .mv-topbar-icon-btn:disabled:hover { background: #1e1e1e; color: var(--mv-text-muted); }
-#mv-focus-btn svg { width: 16px; height: 16px; }
 
 /* Greyed: a button that can't act here. Unlike :disabled it still shows
    its tooltip and, pressed, its reason (showHint). */
@@ -299,8 +298,6 @@ body.mv-idle .mv-wall-note .mv-undo-close { cursor: pointer !important; }
     color: var(--mv-text-muted);
 }
 #mv-fullscreen-btn svg { width: 16px; height: 16px; }
-#mv-focus-btn.active { background: var(--mv-accent); border-color: var(--mv-accent); color: #fff; }
-#mv-focus-btn.active:hover { background: var(--mv-accent-hover); border-color: var(--mv-accent-hover); }
 
 #mv-playpause-all-btn { color: var(--mv-text-muted); }
 #mv-playpause-all-btn:hover { color: #fff; }
@@ -1089,7 +1086,7 @@ body.mv-touch #mv-grid {
     -webkit-user-select: none;
     user-select: none;
 }
-/* Focus mode hides the bar; on touch it comes up with a tile's controls. */
+/* On touch the bar comes up with a tile's controls. */
 body.mv-touch.mv-focus #mv-topbar,
 body.mv-touch.mv-focus #mv-topbar:hover { opacity: 0; pointer-events: none; }
 body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1; pointer-events: auto; }
@@ -1858,11 +1855,16 @@ body.mv-touch.mv-focus:has(.mv-controls-on, > .mv-sheet) #mv-topbar { opacity: 1
     .mv-cm-another .mv-menu-check { min-height: 44px; font-size: 15px; }
 }
 
-/* ── Focus mode ──────────────────────────────────────────────────────────── */
+/* ── The wall's view (it was Focus Mode, now the only one) ───────────────── */
+/* Tiles fill the window edge to edge. The bar shows while the pointer
+   moves and fades when it rests (mv-idle, from the player), and stays while
+   the pointer is on it. On touch it comes up with a tile's controls. */
 
 body.mv-focus #mv-topbar {
-    opacity: 0;
     transition: opacity 0.25s;
+}
+body.mv-focus.mv-idle #mv-topbar {
+    opacity: 0;
 }
 body.mv-focus #mv-topbar:hover {
     opacity: 1;
