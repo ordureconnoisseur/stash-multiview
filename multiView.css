@@ -26,14 +26,15 @@ body:not(.mv-picking-mode) .mv-add-btn {
 }
 
 /* ── The Multiview button ─────────────────────────────────────────────────── */
-/* At the end of a list's toolbar: the mark, "Multiview", and how many tiles
-   are on the wall. A phone shows the mark and the number. */
+/* In Stash's top bar, first of its buttons: the mark, "Multiview", and how
+   many tiles are on the wall. A phone shows the mark and the number. */
 
 .mv-send-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     white-space: nowrap;
+    margin-right: 4px;
 }
 
 .mv-send-btn svg {
@@ -280,6 +281,64 @@ body:not(.mv-picking-mode) .mv-add-btn {
 }
 
 /* A phone: a sheet, with rows a finger can hit. */
+/* This scene (or clip): onto the wall, or off it. */
+.mv-send-this {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--mv-border);
+    border-radius: 8px;
+}
+.mv-send-this-what { flex: 1; min-width: 0; color: #fff; font-weight: 600; }
+.mv-send-this-btn {
+    flex-shrink: 0;
+    min-height: 32px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 6px;
+    background: var(--mv-accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.mv-send-this-btn:hover { background: var(--mv-accent-hover); }
+.mv-send-this-btn.is-on { background: transparent; border: 1px solid var(--mv-border); color: #ddd; }
+.mv-send-this-btn.is-on:hover { border-color: var(--mv-accent); color: #fff; }
+
+/* What is on the wall, each with a button to take it off. */
+.mv-send-wall { display: flex; flex-direction: column; gap: 6px; }
+.mv-send-tiles-on {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 216px;
+    overflow-y: auto;
+    border-top: 1px solid var(--mv-border);
+}
+.mv-send-tiles-on li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    border-bottom: 1px solid var(--mv-border);
+}
+.mv-send-on-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #ddd; }
+.mv-send-on-x {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #999;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+.mv-send-on-x:hover { background: #2a2a2a; color: #fff; }
+
 #mv-send-scrim {
     position: fixed;
     inset: 0;
@@ -318,6 +377,10 @@ body:not(.mv-picking-mode) .mv-add-btn {
 .mv-sheet .mv-send-replace { min-height: 44px; font-size: 15px; }
 .mv-sheet .mv-send-switch,
 .mv-sheet .mv-send-open { min-height: 44px; font-size: 15px; }
+.mv-sheet .mv-send-this-btn { min-height: 44px; font-size: 15px; }
+.mv-sheet .mv-send-tiles-on { max-height: 40vh; }
+.mv-sheet .mv-send-tiles-on li { min-height: 44px; }
+.mv-sheet .mv-send-on-x { width: 44px; height: 44px; }
 
 /* ── The note ─────────────────────────────────────────────────────────────── */
 /* Bottom right: what the panel did, with Undo and Open the wall. */

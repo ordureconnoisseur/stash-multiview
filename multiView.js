@@ -23,7 +23,6 @@
     function applyPickingMode() {
         document.body.classList.toggle('mv-picking-mode', getPickingMode());
         injectImageCardButtons();
-        injectImagePageButton();
         paintSendPanel();
         announce();
     }
@@ -302,7 +301,7 @@
             clipStatus.set(id, data?.['i' + id]?.visual_files?.[0]?.__typename === 'VideoFile');
         });
         injectImageCardButtons();
-        injectImagePageButton();
+        paintSendPanel();
     }
 
     // ── Card buttons ────────────────────────────────────────────────────
@@ -368,73 +367,18 @@
         if (unknown.length) lookupClips(unknown);
     }
 
-    // ── Scene and image page buttons ────────────────────────────────────
+    // ── This scene, this clip ───────────────────────────────────────────
+    // A scene's own page, or an image's when it is a clip: the panel offers
+    // to put that one on the wall, or take it off.
 
-    function injectScenePageButton() {
-        const match = window.location.pathname.match(/^\/scenes\/(\d+)/);
-        if (!match || window.location.pathname.includes('/edit')) return;
-        const id = match[1];
-        if (document.getElementById('mv-scene-btn')) return;
-
-        // Append to the toolbar itself, not into one of its groups: themes
-        // such as Refract hide the groups and draw their own strip, which
-        // would hide a button placed inside one.
-        const toolbar = document.querySelector('.scene-toolbar');
-        if (!toolbar) return;
-
-        const btn = document.createElement('button');
-        btn.id = 'mv-scene-btn';
-        btn.className = 'mv-scene-page-btn btn btn-secondary' + (isQueued(id) ? ' active' : '');
-        btn.title = isQueued(id) ? ON_WALL_TITLE : ADD_TITLE;
-        btn.setAttribute('aria-pressed', String(isQueued(id)));
-        btn.innerHTML = GRID_ICON_SVG;
-
-        // Read the scene id at click time: Stash keeps the scene page (and
-        // this button) mounted when going from one scene to another, so an
-        // id captured at creation would toggle the previous scene.
-        btn.addEventListener('click', () => {
-            const m = window.location.pathname.match(/^\/scenes\/(\d+)/);
-            if (!m) return;
-            toggleScene(m[1]);   // reflectQueue() refreshes this button
-        });
-
-        toolbar.appendChild(btn);
-    }
-
-    // The image page gets the button when the image is a clip.
-    function currentImageId() {
-        const m = window.location.pathname.match(/^\/images\/(\d+)/);
+    function sceneHere() {
+        const m = window.location.pathname.match(/^\/scenes\/(\d+)/);
         return m && !window.location.pathname.includes('/edit') ? m[1] : null;
     }
 
-    // Like the clip cards' buttons, it comes with + on cards, so browsing
-    // images otherwise costs no lookups.
-    function injectImagePageButton() {
-        const id = currentImageId();
-        let btn = document.getElementById('mv-image-btn');
-        // Stash keeps the image page mounted from one image to the next, so
-        // the button can outlive the clip it was made for: it goes until
-        // this image is known to be a clip.
-        const clip = id && getPickingMode() ? clipStatus.get(id) : false;
-        if (clip === undefined) { btn?.remove(); lookupClips([id]); return; }
-        if (!clip) { btn?.remove(); return; }
-        if (!btn) {
-            const toolbar = document.querySelector('.image-toolbar');
-            if (!toolbar) return;
-            btn = document.createElement('button');
-            btn.id = 'mv-image-btn';
-            btn.className = 'mv-scene-page-btn btn btn-secondary';
-            btn.innerHTML = GRID_ICON_SVG;
-            btn.addEventListener('click', () => {
-                const cur = currentImageId();
-                if (cur) toggleImage(cur);
-            });
-            toolbar.appendChild(btn);
-        }
-        const queued = isImageQueued(id);
-        btn.classList.toggle('active', queued);
-        btn.title = queued ? ON_WALL_TITLE : ADD_TITLE;
-        btn.setAttribute('aria-pressed', String(queued));
+    function currentImageId() {
+        const m = window.location.pathname.match(/^\/images\/(\d+)/);
+        return m && !window.location.pathname.includes('/edit') ? m[1] : null;
     }
 
     // ── Update all existing card buttons ────────────────────────────────
@@ -447,17 +391,6 @@
             const title = queued ? ON_WALL_TITLE : ADD_TITLE;
             if (btn.title !== title) btn.title = title;
         });
-        const sceneBtn = document.getElementById('mv-scene-btn');
-        if (sceneBtn) {
-            const m = window.location.pathname.match(/^\/scenes\/(\d+)/);
-            if (m) {
-                const queued = isQueued(m[1]);
-                sceneBtn.classList.toggle('active', queued);
-                sceneBtn.title = queued ? ON_WALL_TITLE : ADD_TITLE;
-                sceneBtn.setAttribute('aria-pressed', String(queued));
-            }
-        }
-        if (document.getElementById('mv-image-btn')) injectImagePageButton();
     }
 
     // ── The wall ────────────────────────────────────────────────────────
@@ -790,11 +723,12 @@
     }
 
     // ── The Multiview button ────────────────────────────────────────────
-    // One button at the end of the toolbar of every list of scenes, and of
-    // image cards, always there: no mode to turn on first. It says
-    // "Multiview", with how many tiles are on the wall when there are any
-    // ("Multiview 9"; a phone shows the mark and the number), and opens
-    // the panel below.
+    // One button, in Stash's top bar, on every page: the only way in. It
+    // says "Multiview", with how many tiles are on the wall when there are
+    // any ("Multiview 9"; a phone shows the mark and the number), and opens
+    // the panel below. A theme that draws its own Multiview button in the
+    // top bar (Refract) opens the panel with window.multiView.openPanel,
+    // and this one stays out of its way.
     const ADD_TITLE = 'Add to Multiview';
     const ON_WALL_TITLE = 'On the wall. Press to take it off.';
     const WALL_FULL = `The wall is full at ${MAX_QUEUE}. Replace, or remove a tile.`;
@@ -815,37 +749,38 @@
         return document.querySelector('.scene-card, .image-card') ? 'cards' : null;
     }
 
+    const themeDoor = () => document.getElementById('refract-mvwall-item');
+
     function injectSendBtn() {
-        const kind = sendKind();
-        const toolbar = kind ? document.querySelector('.filtered-list-toolbar') : null;
         let btn = document.getElementById('mv-send-btn');
-        if (!toolbar) {
-            btn?.remove();
-            closeSendPanel();
+        const bar = themeDoor() ? null : document.querySelector('nav.top-nav .navbar-buttons');
+        if (!bar) {
+            if (btn) { if (sendPanel?.anchor === btn) closeSendPanel(); btn.remove(); }
             return;
         }
-        // Put in once, last. A theme that moves the toolbar's buttons
-        // about is left to it.
-        if (!btn) {
+        // First in the bar's buttons, put in once (Stash keeps the top bar
+        // from page to page).
+        if (!btn || btn.parentNode !== bar) {
+            btn?.remove();
             btn = makeSendBtn();
-            toolbar.appendChild(btn);
+            bar.insertBefore(btn, bar.firstChild);
         }
         updateSendBtn();
-        if (sendPanel && sendPanel.kind !== kind) closeSendPanel();
     }
 
     function makeSendBtn() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.id = 'mv-send-btn';
-        btn.className = 'btn btn-secondary mv-send-btn';
+        // Not `nav-utility`: Stash hides those on a phone.
+        btn.className = 'btn btn-primary minimal mv-send-btn';
         btn.setAttribute('aria-haspopup', 'dialog');
         // Stash can draw its toolbar again under an open panel.
         btn.setAttribute('aria-expanded', String(!!sendPanel));
         btn.innerHTML = GRID_ICON_SVG + '<span class="mv-send-word">Multiview</span><span class="mv-send-count" hidden></span>';
         btn.addEventListener('click', e => {
             e.preventDefault();
-            if (!closeSendPanel()) openSendPanel();
+            togglePanel(btn);
         });
         return btn;
     }
@@ -865,17 +800,20 @@
     }
 
     // ── The Multiview panel ─────────────────────────────────────────────
+    // On a scene's page (or a clip's): that one, onto the wall or off it.
     // On a list of scenes: Play from (this list in words, or the scenes
     // ticked on it), Order (in this order, or shuffled), Tiles (how many,
     // and the room left), then Add and Replace; on an empty wall one
-    // button, Play, which opens the wall as well. Everywhere: the + on
-    // cards switch, and Open the wall. Under the button; on a phone, a
-    // sheet from the bottom.
-    let sendPanel = null;   // { el, kind, ticked, order, busy, note, error, hint, ui }
+    // button, Play, which opens the wall as well. Everywhere: what is on
+    // the wall, each with a button to take it off, the + on cards switch,
+    // and Open the wall. Under the button; on a phone, a sheet from the
+    // bottom.
+    let sendPanel = null;   // { el, anchor, kind, ticked, order, busy, note, error, hint, ui }
     const SHEET_MQ = window.matchMedia('(max-width: 576px)');
 
     const SEND_PANEL_HTML = `
         <div class="mv-send-head"><strong>Multiview</strong><span class="mv-send-fill"></span></div>
+        <div class="mv-send-this"><span class="mv-send-this-what"></span><button type="button" class="mv-send-this-btn"></button></div>
         <div class="mv-send-list">
             <div class="mv-send-row"><span class="mv-send-label">Play from</span><span class="mv-send-from"></span></div>
             <div class="mv-send-row mv-send-order"><span class="mv-send-label" id="mv-send-order-label">Order</span><span class="mv-send-seg" role="group" aria-labelledby="mv-send-order-label"><button type="button" data-order="order">In this order</button><button type="button" data-order="shuffled">Shuffled</button></span></div>
@@ -884,6 +822,7 @@
             <p class="mv-send-hint"></p>
         </div>
         <p class="mv-send-cards">With <strong>+ on cards</strong> on, each scene card and image clip has a <strong>+</strong> that puts it on the wall.</p>
+        <div class="mv-send-wall"><span class="mv-send-label">On the wall</span><ul class="mv-send-tiles-on"></ul></div>
         <p class="mv-send-note" role="status"></p>
         <div class="mv-send-foot"><button type="button" class="mv-send-switch" role="switch" title="A + on each scene card and image clip puts that one on the wall"><span class="mv-send-knob" aria-hidden="true"></span>+ on cards</button><button type="button" class="mv-send-open">Open the wall</button></div>`;
 
@@ -891,10 +830,18 @@
     // panel), within the room left.
     const shownCount = room => room > 0 ? Math.max(1, Math.min(listCount(), room)) : listCount();
 
-    function openSendPanel() {
-        const btn = document.getElementById('mv-send-btn');
+    // The button that opened it closes it again.
+    function togglePanel(anchor) {
+        if (sendPanel && sendPanel.anchor === anchor) { closeSendPanel(); return false; }
+        closeSendPanel();
+        openSendPanel(anchor);
+        return true;
+    }
+
+    function openSendPanel(anchor) {
+        const btn = anchor || document.getElementById('mv-send-btn');
         const kind = sendKind();
-        if (!btn || !kind) return;
+        if (!btn) return;
         namesAsked.clear();
         const el = document.createElement('div');
         el.id = 'mv-send-panel';
@@ -903,7 +850,7 @@
         el.tabIndex = -1;
         el.innerHTML = SEND_PANEL_HTML;
         const st = {
-            el, kind, busy: null, note: '', error: false, hint: '', ui: null,
+            el, anchor: btn, kind, busy: null, note: '', error: false, hint: '', ui: null,
             ticked: kind === 'list' ? selectedSceneIds() : [],
             // A list in Stash's random order is shuffled already.
             order: /^random/.test(new URLSearchParams(window.location.search).get('sortby') || '') ? 'shuffled' : 'order',
@@ -929,6 +876,24 @@
             }
             sendTo(how);
         };
+        el.querySelector('.mv-send-this-btn').addEventListener('click', () => {
+            const scene = sceneHere(), clip = currentImageId();
+            const full = getQueue().length >= MAX_QUEUE;
+            if (scene) { if (!isQueued(scene) && full) { st.note = WALL_FULL; paintSendPanel(); return; } toggleScene(scene); }
+            else if (clip) { if (!isImageQueued(clip) && full) { st.note = WALL_FULL; paintSendPanel(); return; } toggleImage(clip); }
+        });
+        // What is on the wall: a tile's own button takes it off (matched by
+        // what was shown, so a change from elsewhere can't take the wrong one).
+        el.querySelector('.mv-send-tiles-on').addEventListener('click', e => {
+            const x = e.target.closest('[data-at]');
+            if (!x) return;
+            const i = Number(x.dataset.at), seen = getQueue()[i];
+            if (seen === undefined) return;
+            const q = getQueue().slice();
+            q.splice(i, 1);
+            reflectQueue(q);
+            removeAt(i).then(res => { if (res === 'failed') { st.note = NO_ANSWER; st.error = true; syncFromConfig(); paintSendPanel(); } });
+        });
         el.querySelector('.mv-send-add').addEventListener('click', press('add'));
         el.querySelector('.mv-send-replace').addEventListener('click', press('replace'));
         el.querySelector('.mv-send-switch').addEventListener('click', () => setPickingMode(!getPickingMode()));
@@ -960,15 +925,14 @@
         document.removeEventListener('pointerdown', onSendOutside, true);
         document.removeEventListener('keydown', onSendKey, true);
         window.removeEventListener('resize', placeSendPanel);
-        const btn = document.getElementById('mv-send-btn');
-        btn?.setAttribute('aria-expanded', 'false');
-        if (focusBack) btn?.focus({ preventScroll: true });
+        st.anchor?.setAttribute('aria-expanded', 'false');
+        if (focusBack && st.anchor?.isConnected) st.anchor.focus({ preventScroll: true });
         return true;
     }
 
     function onSendOutside(e) {
         const t = e.target;
-        if (sendPanel?.el.contains(t) || t.closest?.('#mv-send-btn, #mv-send-scrim')) return;
+        if (sendPanel?.el.contains(t) || sendPanel?.anchor?.contains(t) || t.closest?.('#mv-send-scrim')) return;
         closeSendPanel();
     }
 
@@ -983,8 +947,8 @@
     function placeSendPanel() {
         const st = sendPanel;
         if (!st || st.el.classList.contains('mv-sheet')) return;
-        const btn = document.getElementById('mv-send-btn');
-        if (!btn) { closeSendPanel(); return; }
+        const btn = st.anchor;
+        if (!btn?.isConnected) { closeSendPanel(); return; }
         const r = btn.getBoundingClientRect(), w = st.el.offsetWidth, h = st.el.offsetHeight;
         const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
         const top = r.bottom + 6 + h > window.innerHeight - 8 && r.top - 6 - h >= 8 ? r.top - 6 - h : r.bottom + 6;
@@ -1024,6 +988,9 @@
         setText(note, st.note);
         note.hidden = !st.note;
         note.classList.toggle('is-error', st.error);
+        paintThis(st, q);
+        paintOnWall(st, q);
+        placeSendPanel();
         if (st.kind !== 'list') return;
 
         const ticked = st.ticked, fresh = ticked.filter(id => !q.includes(id));
@@ -1069,6 +1036,79 @@
             ticked.length ? 'The ticked scenes take the places of the tiles that follow a source. Tiles that stay are left as they are.'
                 : 'Each tile that follows a source follows this list instead. Tiles that stay are left as they are.');
         add.disabled = replace.disabled = !!st.busy;
+    }
+
+    // This scene (or clip): onto the wall, or off it.
+    function paintThis(st, q) {
+        const $ = sel => st.el.querySelector(sel);
+        const scene = sceneHere(), image = currentImageId();
+        let clip = false;
+        if (image) {
+            clip = clipStatus.get(image);
+            if (clip === undefined) lookupClips([image]);
+        }
+        const box = $('.mv-send-this');
+        box.hidden = !scene && !clip;
+        if (box.hidden) return;
+        const on = scene ? q.includes(scene) : hasImage(q, image);
+        setText($('.mv-send-this-what'), on ? `This ${scene ? 'scene' : 'clip'} is on the wall` : `This ${scene ? 'scene' : 'clip'}`);
+        setText($('.mv-send-this-btn'), on ? 'Take it off' : 'Put it on the wall');
+        $('.mv-send-this-btn').classList.toggle('is-on', on);
+    }
+
+    // What is on the wall, in its order: a scene by its title, a clip, or
+    // what a tile follows. Titles are looked up once and kept.
+    const titles = new Map();   // 'scene:<id>' or 'image:<id>' -> title
+    let titlesAsking = false;
+    function askTitles(keys) {
+        if (titlesAsking || !keys.length) return;
+        titlesAsking = true;
+        const query = '{ ' + keys.slice(0, 40).map(k => {
+            const [kind, id] = k.split(':');
+            return kind === 'scene'
+                ? `s${id}: findScene(id: "${id}") { title files { basename } }`
+                : `i${id}: findImage(id: "${id}") { title visual_files { ... on VideoFile { basename } ... on ImageFile { basename } } }`;
+        }).join(' ') + ' }';
+        fetch('/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) })
+            .then(r => r.json())
+            .then(j => {
+                for (const k of keys.slice(0, 40)) {
+                    const [kind, id] = k.split(':');
+                    const d = j?.data?.[(kind === 'scene' ? 's' : 'i') + id];
+                    const file = kind === 'scene' ? d?.files?.[0]?.basename : d?.visual_files?.[0]?.basename;
+                    titles.set(k, d ? (d.title || (file || '').replace(/\.[^.]+$/, '') || `${kind === 'scene' ? 'Scene' : 'Clip'} ${id}`) : `${kind === 'scene' ? 'Scene' : 'Clip'} ${id} (gone)`);
+                }
+            })
+            .catch(() => { for (const k of keys) if (!titles.has(k)) titles.set(k, k.replace(':', ' ')); })
+            .finally(() => { titlesAsking = false; paintSendPanel(); });
+    }
+
+    function paintOnWall(st, q) {
+        const list = st.el.querySelector('.mv-send-tiles-on');
+        st.el.querySelector('.mv-send-wall').hidden = !q.length;
+        const want = [], missing = [];
+        const rows = q.map((it, i) => {
+            let words;
+            if (isImageEntry(it)) {
+                const k = 'image:' + it.id;
+                if (!titles.has(k)) want.push(k);
+                words = 'Clip: ' + (titles.get(k) || '…');
+            } else if (it && typeof it === 'object') {
+                words = 'Follows ' + (filterName(it.filter || {}, missing) || 'any scene');
+            } else {
+                const k = 'scene:' + String(it).replace(/~\d+$/, '');
+                if (!titles.has(k)) want.push(k);
+                words = titles.get(k) || '…';
+            }
+            return `<li><span class="mv-send-on-what">${escapeHtml(words)}</span><button type="button" class="mv-send-on-x" data-at="${i}" aria-label="Take ${escapeHtml(words)} off the wall" title="Take it off the wall">&times;</button></li>`;
+        }).join('');
+        if (list.dataset.html !== rows) { list.dataset.html = rows; list.innerHTML = rows; }
+        if (want.length) askTitles([...new Set(want)]);
+        if (missing.length) fetchNames(missing, paintSendPanel);
+    }
+
+    function escapeHtml(t) {
+        return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
     // What a press sends: the ticked scenes, or this list as a tile's
@@ -1264,8 +1304,6 @@
         injectCardButtons();
         injectImageCardButtons();
         injectSendBtn();
-        injectScenePageButton();
-        injectImagePageButton();
     }
 
     let injectDebounce = null;
@@ -1317,7 +1355,7 @@
     // are the + on cards switch; `addFilterSlot` adds one tile that
     // follows this list, shuffled.
     window.multiView = {
-        version: 1,
+        version: 2,
         getQueue: () => getQueue(),
         getPicking: () => getPickingMode(),
         setPicking: on => setPickingMode(!!on),
@@ -1327,6 +1365,10 @@
         canAddFilter: () => sendKind() === 'list' && Object.keys(sceneFilterHere()).length > 0,
         clear: () => clearWall(),
         open: () => openWall(),
+        // The Multiview panel, under a theme's own button (`anchor`): opens
+        // it, or closes it when it is open from that button. Returns true
+        // when it opened.
+        openPanel: anchor => togglePanel(anchor || null),
     };
 
     // Seed the local cache from the authoritative config on load, then
