@@ -757,6 +757,8 @@ body.mv-idle #mv-cell-menu a { cursor: pointer !important; }
 .mv-cm-chip:hover { border-color: #555; }
 .mv-cm-chip.is-on { border-color: var(--mv-accent); }
 .mv-cm-chip.is-on .mv-cm-chip-main { color: var(--mv-accent); cursor: default; }
+.mv-cm-chip-icon { display: inline-flex; flex-shrink: 0; color: var(--mv-accent); }
+.mv-cm-chip-icon svg { width: 13px; height: 13px; }
 .mv-cm-chip-pic { flex-shrink: 0; width: 20px; height: 20px; object-fit: cover; }
 .mv-cm-chip-pic.is-performer { border-radius: 50%; object-position: 50% 20%; }
 .mv-cm-chip-pic.is-studio { width: auto; max-width: 40px; height: 16px; object-fit: contain; border-radius: 2px; }
@@ -781,6 +783,10 @@ body.mv-idle #mv-cell-menu a { cursor: pointer !important; }
 .mv-cm-chip-add.mv-off:hover { background: none; color: #999; }
 .mv-cm-chip-main:disabled, .mv-cm-chip-add:disabled { opacity: 0.5; cursor: default; }
 .mv-sheet .mv-cm-chip-main, .mv-sheet .mv-cm-chip-add { height: 36px; }
+/* ⏭ held: it fills while the hold counts, then gives a similar scene. */
+.mv-cell-next { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.mv-cell-next.is-holding { animation: mv-hold-next 450ms linear forwards; }
+@keyframes mv-hold-next { from { box-shadow: inset 0 0 0 0 var(--mv-accent-tint); } to { box-shadow: inset 0 0 0 24px var(--mv-accent-tint); } }
 .mv-sheet .mv-cm-chip-main { font-size: 14px; }
 .mv-sheet .mv-cm-chip { border-radius: 18px; }
 .mv-sheet .mv-cm-chip-pic { width: 28px; height: 28px; }
@@ -999,6 +1005,25 @@ body.mv-idle #mv-cell-menu a { cursor: pointer !important; }
 }
 
 .mv-loop-badge svg { width: 11px; height: 11px; flex-shrink: 0; }
+/* Loop another part: the readout's +. */
+.mv-loop-more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin: 0 -4px 0 1px;
+    padding: 0;
+    border: none;
+    border-left: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 0 3px 3px 0;
+    background: none;
+    color: var(--mv-accent);
+    cursor: pointer;
+    pointer-events: auto;
+}
+.mv-loop-more svg { width: 11px; height: 11px; }
+.mv-loop-more:hover { background: var(--mv-accent-tint); color: #fff; }
 
 /* Only meaningful once a range exists. */
 .mv-cell:not(.mv-looping) .mv-loop-badge { display: none; }
