@@ -1,6 +1,16 @@
 # Multi-View Player
 
-A Stash plugin that lets you put scenes and live search filters on a wall from any browse page and watch up to 16 at once in a minimal grid player. Moving tiles follow a search, a performer, a tag or a list and go on to the next matching scene when each one ends, and any tile can loop a range you pick out of its scene.
+A wall of up to 16 scenes from your Stash, playing at once, in a player built for it from the ground up.
+
+Each tile is the browser's own video element, not a copy of Stash's player, so a full wall stays light. **Direct Play** is on by default, so your files play as they are: HEVC (10-bit too), AV1, VP9 and H.264, decoded by your graphics card wherever the browser uses it, while Stash only sends the files. A tile whose file your browser can't play switches to Stash's transcode by itself, at the same place. Turn Direct Play off in Settings to always use Stash's transcode, which uses less bandwidth away from home.
+
+- **Next** swaps a tile in about a tenth of a second, and **Auto** gets each tile's next scene ready in the background, so the change is a cut.
+- **Moving tiles** follow a search, a performer, a tag or a list, and go on to the next scene when each one ends. **Your picks** stay put.
+- **Loops, stepping and seeking**: loop any stretch of a scene, step through it, or seek every tile at once.
+- **Fitted to each video**: the wall lays itself out to each video's shape, portrait and wide alike, and any tile can be rotated, flipped or swapped.
+- **One sound at a time**, with a volume for each tile.
+
+Over plain http, which is how Stash serves by default, browsers play 5 tiles at once. See [More than 5 tiles](#more-than-5-tiles).
 
 ## Requirements
 
@@ -32,7 +42,7 @@ A Stash plugin that lets you put scenes and live search filters on a wall from a
 
 ### The Multiview Button
 
-Every list of scenes in Stash (the scenes page, and the Scenes tab of a performer, studio, tag or group) has a **Multiview** button at the end of its toolbar, with how many tiles are on the wall. On a phone it shows the mark and the number. Press it for the Multiview panel:
+Stash's top bar has a **Multiview** button on every page, with how many tiles are on the wall (on a phone it is in the bar at the bottom, as the mark and the number). It is the only way in: press it for the Multiview panel. On a list of scenes (the scenes page, and the Scenes tab of a performer, studio, tag or group) the panel sends that list to the wall:
 
 - **Play from** says what it will send, in the words the tiles will be labelled with: the list, as in **Tag: Outdoor, newest first, starting at 21**, or **3 ticked scenes** when you have ticked scenes with Stash's checkboxes.
 - **Order**: **In this order** plays the list as it is sorted, starting with the first scene on the page you are on, and each tile that moves on takes the next scene down the list. **Shuffled** plays the list's scenes in random order. A list sorted at random starts on Shuffled.
@@ -45,7 +55,7 @@ With scenes ticked, **Add** puts the ones that are not on the wall yet at the en
 
 A note at the bottom right says what changed, with **Open the wall** and **Undo**. Undo leaves the wall alone if it has changed since (a tile removed in the player, say). If the browser blocks the new tab, the note says so and stays until you close it.
 
-Escape, a press outside the panel, or the button again closes it. On a phone it opens from the bottom of the screen. On the images list and other lists of cards, the panel has just **+ on cards** and **Open the wall**.
+On every page the panel also lists what is on the wall, each tile with a button to take it off, and has **+ on cards** and **Open the wall**. On a scene's own page (or a clip's) it offers that one: **Put it on the wall**, or **Take it off**. Escape, a press outside the panel, or the button again closes it. On a phone it opens from the bottom of the screen.
 
 ### + on Cards
 
@@ -88,11 +98,11 @@ The new tiles are moving tiles. Each is labelled with what it follows, or **Any 
 
 ### Scene Detail Page
 
-A scene's own page has a grid button in its toolbar: press it to put the scene on the wall or take it off. It turns orange while the scene is on the wall.
+On a scene's own page the Multiview panel offers that scene: **Put it on the wall**, or **Take it off** while it is on.
 
 ### Image Clips
 
-Clips that Stash keeps as images (animated GIFs, and short videos in image galleries) can go on the wall next to your picks. With **+ on cards** on, clip cards on the images list, in a gallery or on a performer's images tab get the same **+** button, and a clip's own page gets the grid button in its toolbar. Still images don't get a button: there is nothing to play.
+Clips that Stash keeps as images (animated GIFs, and short videos in image galleries) can go on the wall next to your picks. With **+ on cards** on, clip cards on the images list, in a gallery or on a performer's images tab get the same **+** button, and on a clip's own page the Multiview panel offers that clip. Still images don't get a button: there is nothing to play.
 
 In the player a clip loops on its own, muted, with no seekbar. Its **O** button adds to the image's O counter, and **✕** takes it off the wall. Clips never add plays or watch time. They count toward the 16 tiles like scenes do.
 
@@ -123,13 +133,12 @@ The wall is shared across tabs: a change on one shows on the others at once.
 | **O All** (top bar) | Add an O to every scene on the wall (see [Undo](#undo)) |
 | **✕** button | Take the tile off the wall |
 | Pause All (top bar) | Play / pause all scenes simultaneously |
-| Focus button (top bar) | Toggle Focus Mode (justified layout, hidden UI) |
 | **Next all** button (top bar) | Move every moving tile on to its next scene at once (see [Next all](#next-all)) |
 | **Auto** button (top bar) | Off, 30s, 1m, 2m or 5m (see [Auto](#auto)). Always shows the setting: `Auto off`, `Auto 1m` |
 | **+ Add** (top bar) | Add tiles that follow a performer, tag or studio, or make the moving tiles follow one (see [Adding Tiles](#adding-tiles)) |
 | Settings (top bar) | Quality and display preferences |
 | **Undo** (note at the bottom) | Undo the last ✕, swap, Add, Replace, Next all or O All (see [Undo](#undo)) |
-| `F` key | Toggle Focus Mode |
+| `F` key | Full screen |
 | `A` / `B` keys | Mark the loop start / end on the tile under the cursor |
 | `L` key | Clear the loop on the tile under the cursor |
 | `←` / `→` keys | Step the tile under the cursor back / forward |
@@ -141,21 +150,19 @@ The tile with active audio is highlighted with an orange outline.
 
 On a touch screen each tile shows its label, and a tap brings up the rest of its controls; tap again to use one. They fade after 3 seconds, or tap the picture to put them away. A tile narrower than 200 pixels keeps only **⋯** and the volume button in its row; its **O** and loop are at the top of its menu, and **Remove tile** is at the foot of every tile's menu.
 
-On a phone the top bar keeps **+ Add**, **Auto** and **⋯**. **⋯** holds the rest: Pause all, Mute all, Next all, O all, Focus, Full screen (where the browser allows it), Settings and **Clear the wall**, which takes every tile off with **Undo** for a few seconds. Menus open from the bottom of the screen.
+On a phone the top bar keeps **+ Add**, **Auto** and **⋯**. **⋯** holds the rest: Pause all, Mute all, Next all, O all, Full screen (where the browser allows it), Settings and **Clear the wall**, which takes every tile off with **Undo** for a few seconds. Menus open from the bottom of the screen.
 
 To rearrange tiles, press and hold one until it lifts, then drag it onto another.
 
-### Focus Mode
+### The Wall's Layout
 
-Click the **focus button** in the top bar (or press **F**) to toggle Focus Mode. Focus mode is designed for lean-back watching — all chrome disappears and every pixel goes to video.
+The wall fills the window edge to edge, every pixel going to video. There is one view (what was Focus Mode): no grid to switch to.
 
-- The top bar fades out; hover over it to reveal controls (on a touch screen, tap a tile)
-- Seek bars are hidden
-- Videos tile edge-to-edge using a **justified layout**: each tile is sized proportionally to its native aspect ratio (16:9 or 9:16) so no space is wasted and cropping is minimised
+- The top bar shows while you move the mouse and fades when you leave it still; it stays while the pointer is on it (on a touch screen, tap a tile)
+- A tile's seek bar shows while the pointer is on the tile
+- Videos tile edge-to-edge in rows, each tile in its video's own shape. Of every way to split the wall into rows (two landscapes can stack beside a portrait), the wall takes the one that crops least while keeping tiles close in size (the biggest about 4 times the smallest's area at most). What crop is left is shared evenly and taken from the edges, so the middle of every picture stays
 
-![Focus Mode](screenshot-focus.png)
-
-Press **F** (or click the focus button) again to return to the normal grid.
+![The wall](screenshot-focus.png)
 
 ### Seeking
 
@@ -199,13 +206,13 @@ Loops are saved per tile in your browser and come back when you reopen the playe
 
 A loop is for staying, so setting one on a moving tile keeps its scene first, as **Keep this scene** does, with the note "Kept this scene for its loop." **Undo** there clears the loop and lets the tile move on again.
 
-> Looping a **transcoded** stream normally reuses what the browser has already buffered, which costs nothing. If the stream can't seek backwards, the tile has to re-request the transcode at **A** on every pass, and that is rate-limited to avoid hammering your server: a very short loop may overshoot its end slightly. Enabling **Direct Play** in Settings avoids this entirely where your files play natively.
+> Looping a **transcoded** stream normally reuses what the browser has already buffered, which costs nothing. If the stream can't seek backwards, the tile has to re-request the transcode at **A** on every pass, and that is rate-limited to avoid hammering your server: a very short loop may overshoot its end slightly. **Direct Play** avoids this entirely where your files play natively.
 
 ### Rearranging Tiles
 
 Drag a tile onto another one and the two swap places (on a touch screen, press and hold a tile until it lifts first). The tile you drag dims and the one it will swap with gets an outline; let go to swap, or press Esc to cancel. Both keep playing where they were. **Undo** in the note at the bottom swaps them back.
 
-The new order is saved, so it is the order you get the next time you open the player, and the order other devices see. In Focus Mode the tiles are laid out again in the new order.
+The new order is saved, so it is the order you get the next time you open the player, and the order other devices see. The tiles are laid out again in the new order.
 
 ### Tile Menu
 
@@ -227,7 +234,7 @@ The **Next all** button in the top bar (⏭ over three dots) moves every moving 
 
 For a clip filmed sideways or mirrored, a tile's menu (**⋯**) has **Rotate**, which turns its picture 90° clockwise per click, and **Flip**, which mirrors it left to right. The menu stays open, so you can click Rotate again. `R` rotates the tile under the cursor. Rotate and Flip light up while a tile is turned or flipped; rotate it back round, or flip it again, to undo.
 
-A tile turned on its side counts as the shape you see: a landscape scene turned upright is a portrait tile when the grid picks its layout, and in Focus Mode too. Turns are saved per scene (and per clip) in your browser, so a sideways video comes back the right way up next time.
+A tile turned on its side counts as the shape you see: a landscape scene turned upright is a portrait tile when the wall is laid out. Turns are saved per scene (and per clip) in your browser, so a sideways video comes back the right way up next time.
 
 ### Auto
 
@@ -268,12 +275,37 @@ Every shortcut is **rebindable to a keyboard key _or_ a mouse button**. Open **S
 | Seek forward (hovered) | `→` | As above |
 | Rotate (hovered) | `R` | Turns the picture 90° clockwise |
 | Flip (hovered) | _unbound_ | Mirrors the picture left to right |
-| Toggle Focus Mode | `F` | |
-| Toggle Full Screen | _unbound_ | |
+| Toggle Full Screen | `F` | |
 | Open the Add panel | _unbound_ | |
 | Next all | _unbound_ | Moves every moving tile on at once |
 
 The grid-wide **Mute All**, **Pause All**, and **O All** actions live as buttons in the top bar.
+
+## More than 5 tiles
+
+Over plain http, a browser opens at most 6 connections to one server, and each playing tile holds one. So over http the player plays 5 tiles at once and keeps the sixth connection for its own controls, or **Next** and **+ Add** would stop working. The other tiles show their picture and wait, and tapping a waiting tile swaps it in. When a playing tile comes off, the next one starts.
+
+To play up to 16 tiles, open Stash through a reverse proxy that speaks HTTP/2, which carries every stream over one connection. Any of these will do:
+
+- [Caddy](https://caddyserver.com), which speaks HTTP/2 out of the box:
+  ```
+  stash.example.com {
+      reverse_proxy localhost:9999
+  }
+  ```
+- nginx, with `http2 on;` in the server block
+- a Cloudflare Tunnel
+
+Turning on HTTPS in Stash itself doesn't help: Stash turns HTTP/2 off on its own HTTPS.
+
+**Firefox** has its own way round: in `about:config`, set `network.http.max-persistent-connections-per-server` to 20. Then, in the player's Settings, set **Videos at Once over HTTP/1.1** to **No limit**.
+
+What to expect over HTTP/2:
+
+- **Firefox** played all 16 tiles. A wall of 4K files needs a strong PC, and 60 fps tiles dropped some frames.
+- **Chrome, Edge and other Chromium browsers** start all 16, but several tiles kept pausing and the buttons were slow to answer. Fewer tiles play more smoothly there.
+
+Windows and macOS weren't tested.
 
 ## For theme and plugin authors
 
@@ -297,7 +329,7 @@ Free, and staying that way. If it has earned a place in your setup and you feel 
 chipping in, there is [GitHub Sponsors](https://github.com/sponsors/ordureconnoisseur)
 and [Ko-fi](https://ko-fi.com/ordureconnoisseur).
 
-Current goal: an Apple Developer Program membership (99 USD/year). That is the one
-thing standing between the iOS ports of binge and multiview and a build that lasts
-longer than seven days on someone else's phone.
+The Apple Developer Program membership that the iOS ports needed is now paid for. A
+public TestFlight beta of the iPhone and iPad app is being prepared, and the link will
+be here once Apple has approved it.
 
