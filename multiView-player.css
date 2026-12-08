@@ -598,6 +598,47 @@ body.mv-swapping * { cursor: grabbing !important; user-select: none; }
 }
 /* A long list scrolls the menu; nothing in it squeezes to fit. */
 #mv-cell-menu > * { flex-shrink: 0; }
+/* Not on a phone: the menu is the tile. It covers its own tile, moves with
+   it, and scrolls inside it when the tile is small. */
+#mv-cell-menu.mv-cm-in-tile {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    width: auto;
+    padding: 10px;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: rgba(14, 14, 14, 0.9);
+}
+.mv-cm-in-tile > :nth-child(2) { padding-right: 30px; }
+.mv-cm-close {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 1;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 13px;
+    background: #262626;
+    color: #ccc;
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+}
+.mv-cm-close:hover { background: #333; color: #fff; }
+.mv-cm-in-tile .mv-cm-row { flex-wrap: wrap; }
+.mv-cm-in-tile .mv-cm-btn { min-width: 0; }
+.mv-cm-in-tile .mv-cm-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* While a tile is its menu, its own buttons and seek bar keep out of the way. */
+.mv-cell:has(> #mv-cell-menu) .mv-cell-overlay,
+.mv-cell:has(> #mv-cell-menu) .mv-seekbar { display: none !important; }
+body.mv-idle #mv-cell-menu,
+body.mv-idle #mv-cell-menu * { cursor: auto !important; }
+body.mv-idle #mv-cell-menu button,
+body.mv-idle #mv-cell-menu a { cursor: pointer !important; }
 .mv-cm-row { display: flex; gap: 6px; margin-bottom: 6px; }
 .mv-cm-btn {
     flex: 1;

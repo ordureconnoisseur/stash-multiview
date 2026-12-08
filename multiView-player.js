@@ -1245,7 +1245,7 @@
     const SWAP_DRAG_PX = 8;
     const LONG_PRESS_MS = 450;
     const LONG_PRESS_SLOP_PX = 10;
-    const SWAP_EXCLUDE = 'button, a, input, .mv-seekbar, .mv-vol-popup, .mv-loop-handle';
+    const SWAP_EXCLUDE = 'button, a, input, .mv-seekbar, .mv-vol-popup, .mv-loop-handle, #mv-cell-menu';
     let swapDrag = null;   // { source, x, y, active, target, pointerId, touch, timer }
     let swappedByPointer = false;
 
@@ -1355,6 +1355,7 @@
 
     function onTouchTap(e) {
         if (!isTouchUi()) return;
+        if (e.target.closest?.('#mv-cell-menu')) return;   // the tile's menu, open over it
         if (Date.now() < tapSwallowUntil) { e.preventDefault(); e.stopPropagation(); return; }
         const cell = e.target.closest?.('#mv-grid > .mv-cell');
         // A dark tile's buttons are always up.
@@ -4201,9 +4202,37 @@
         if (!e.target.closest('#mv-cell-menu') && !e.target.closest('.mv-cell-more-btn, .mv-nothing-more')) closeCellMenu();
     }
 
+    // A tile's menu is the tile: it opens over the tile itself, as big as the
+    // tile, so it moves with it when the wall is laid out again and never
+    // covers another tile; it scrolls when the tile is small. A phone has it
+    // as a sheet from the bottom instead, with rows a finger can hit.
+    function mountCellMenu(menu, cell, btn) {
+        if (asSheet()) {
+            menu.classList.add('mv-sheet');
+            document.body.appendChild(menu);
+            placeCellMenu(menu, btn);
+            window.addEventListener('resize', closeCellMenu);
+        } else {
+            menu.classList.add('mv-cm-in-tile');
+            const x = document.createElement('button');
+            x.type = 'button';
+            x.className = 'mv-cm-close';
+            x.title = 'Close';
+            x.setAttribute('aria-label', 'Close the tile menu');
+            x.textContent = '\u00d7';
+            x.addEventListener('click', e => { e.stopPropagation(); closeCellMenu(); });
+            menu.prepend(x);
+            cell.appendChild(menu);
+            setSeekZoneCell(null);
+        }
+        btn.classList.add('is-open');
+        document.addEventListener('mousedown', onCellMenuOutside, true);
+    }
+
     // Above the button when it fits, else below; scrolls when neither does.
     function placeCellMenu(menu, btn) {
         if (!menu.isConnected || !btn.isConnected || menu.classList.contains('mv-sheet')) return;
+        if (menu.classList.contains('mv-cm-in-tile')) return;   // it is its tile: nothing to place
         const r = btn.getBoundingClientRect();
         const vh = window.innerHeight, vw = window.innerWidth, gap = 6, edge = 8;
         menu.style.maxHeight = '';
@@ -4292,12 +4321,7 @@
         const remove = rowBtn('mv-cm-remove', ICON_REMOVE, 'Remove tile', () => { closeCellMenu(); removeScene(id); });
         remove.title = 'Take this tile off the wall';
         menu.append(turnRow, ...(copyBtn ? [copyBtn] : []), heading, list, note, remove);
-        if (asSheet()) menu.classList.add('mv-sheet');
-        document.body.appendChild(menu);
-        btn.classList.add('is-open');
-        placeCellMenu(menu, btn);
-        document.addEventListener('mousedown', onCellMenuOutside, true);
-        window.addEventListener('resize', closeCellMenu);
+        mountCellMenu(menu, cell, btn);
 
         fetchMoreOf(id).then(({ performers, studio, groups, tags }) => {
             if (!menu.isConnected) return;
@@ -5074,7 +5098,7 @@
         const dragging = activeSeek || activeLoopDrag;
         const cell = dragging
             ? (activeSeek ? activeSeek.seekbar.closest('.mv-cell') : activeLoopDrag.cell)
-            : (p.target && p.target.closest ? p.target.closest('.mv-cell') : null);
+            : (p.target && p.target.closest && !p.target.closest('#mv-cell-menu') ? p.target.closest('.mv-cell') : null);
         // Image clips have no seekbar.
         if (!cell || !cell.querySelector('.mv-seekbar')) { setSeekZoneCell(null); return; }
 
@@ -5329,12 +5353,7 @@
         unplayedRow.append(unplayedText, unplayedBox);
 
         menu.append(follows, heading, picker, unplayedRow, note);
-        if (asSheet()) menu.classList.add('mv-sheet');
-        document.body.appendChild(menu);
-        btn.classList.add('is-open');
-        placeCellMenu(menu, btn);
-        document.addEventListener('mousedown', onCellMenuOutside, true);
-        window.addEventListener('resize', closeCellMenu);
+        mountCellMenu(menu, cell, btn);
         // The keyboard comes up on a phone only when asked for.
         if (!asSheet()) picker.querySelector('.mv-pick-input').focus();
     }
@@ -6241,7 +6260,7 @@
                 if (!playerSettings.wheelSeek) return;
                 // Don't hijack scrolling inside the volume popup (its slider
                 // is wheel-adjustable in the browser by default).
-                if (e.target.closest('.mv-vol-popup')) return;
+                if (e.target.closest('.mv-vol-popup, #mv-cell-menu')) return;
                 e.preventDefault();
                 // Default: scroll up = forward. Invert flips it to scroll down =
                 // forward (some users expect the page-scroll-down direction).
