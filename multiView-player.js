@@ -4177,7 +4177,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                query: `query($id: ID!) { ${field}(id: $id) { performers { id name } studio { id name } ${image ? '' : 'groups { group { id name } }'} tags { id name } } }`,
+                query: `query($id: ID!) { ${field}(id: $id) { performers { id name image_path } studio { id name image_path } ${image ? '' : 'groups { group { id name } }'} tags { id name } } }`,
                 variables: { id: image ? imageIdOf(key) : key }
             })
         }).then(r => r.json()).then(d => {
@@ -4340,29 +4340,45 @@
                 busy(false);
                 say(why, true);
             };
+            // Each kind's names as chips that wrap, as Stash shows tags: a
+            // performer with her photo and the studio with its logo where
+            // Stash has one (it marks a stand-in image `default=true`).
             const group = (label, items, kind) => {
                 if (!items.length) return;
                 const g = document.createElement('div');
                 g.className = 'mv-cm-group';
                 g.textContent = label;
                 list.appendChild(g);
+                const wrap = document.createElement('div');
+                wrap.className = 'mv-cm-chips';
                 for (const it of items) {
-                    const row = document.createElement('div');
-                    row.className = 'mv-cm-entry';
+                    const chip = document.createElement('span');
+                    chip.className = 'mv-cm-chip';
                     const b = document.createElement('button');
-                    b.className = 'mv-cm-item';
-                    b.textContent = it.name;
+                    b.className = 'mv-cm-chip-main';
+                    const pic = it.image_path && !/[?&]default=true/.test(it.image_path) ? it.image_path : null;
+                    if (pic) {
+                        const im = document.createElement('img');
+                        im.className = 'mv-cm-chip-pic is-' + kind;
+                        im.src = pic;
+                        im.alt = '';
+                        im.loading = 'lazy';
+                        im.addEventListener('error', () => im.remove());
+                        b.appendChild(im);
+                    }
+                    const nm = document.createElement('span');
+                    nm.textContent = it.name;
+                    b.appendChild(nm);
                     const here = follows && sameFilter(follows, moreOfItem(kind, it.id));
+                    b.title = `This tile follows ${it.name}`;
                     if (here) {
-                        row.classList.add('is-on');
+                        chip.classList.add('is-on');
                         b.setAttribute('aria-current', 'true');
-                        b.title = `This tile follows ${it.name}`;
                     } else {
-                        b.title = `This tile follows ${it.name}`;
                         b.addEventListener('click', () => act(followHere, kind, it));
                     }
                     const add = document.createElement('button');
-                    add.className = 'mv-cm-add';
+                    add.className = 'mv-cm-chip-add';
                     add.innerHTML = ICON_PLUS;
                     add.setAttribute('aria-label', `Add a tile: ${it.name}`);
                     setOff(add, full, WALL_FULL, `Add a tile that follows ${it.name}`);
@@ -4370,9 +4386,10 @@
                         if (isOff(add)) { say(WALL_FULL, true); return; }
                         act(addTileOf, kind, it);
                     });
-                    row.append(b, add);
-                    list.appendChild(row);
+                    chip.append(b, add);
+                    wrap.appendChild(chip);
                 }
+                list.appendChild(wrap);
             };
             group('Performers', performers, 'performer');
             group('Studio', studio ? [studio] : [], 'studio');
