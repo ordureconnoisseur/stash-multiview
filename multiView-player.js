@@ -2027,8 +2027,13 @@
     function loadPlayerSettings(saved = {}) {
         return {
             // On unless turned off: a file this browser can't play goes to
-            // Stash's transcode by itself (see toTranscode).
-            directPlay: saved.directPlay ?? true,
+            // Stash's transcode by itself (see toTranscode). Before 3.17 the
+            // player saved every setting together, off included, so anyone
+            // who changed any setting has "off" saved without choosing it:
+            // that is switched on once (init says so), and `directPlay317`
+            // marks settings saved since, so a later "off" stays off.
+            directPlay: saved.directPlay === false && !saved.directPlay317 ? true : (saved.directPlay ?? true),
+            directPlay317: true,
             quality: { ...DEFAULT_QUALITY, ...(saved.quality || {}) },
             focusMode: saved.focusMode ?? false,
             wheelSeek: saved.wheelSeek ?? false,
@@ -3238,12 +3243,68 @@
         cell._mvGo();
     }
 
+    // The wall's notes (this one, and Direct Play's), one under another
+    // under the top bar.
+    function noteStack() {
+        let stack = document.getElementById('mv-notes');
+        if (!stack) {
+            stack = document.createElement('div');
+            stack.id = 'mv-notes';
+            document.body.appendChild(stack);
+        }
+        return stack;
+    }
+
+    // A note's close button, and its timer: the pointer on it holds it, as
+    // on Undo's.
+    function noteParts(note, close) {
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'mv-undo-close';
+        x.title = 'Close';
+        x.setAttribute('aria-label', 'Close');
+        x.textContent = '\u00d7';
+        x.addEventListener('click', close);
+        let timer = setTimeout(close, CAP_NOTE_MS);
+        note.addEventListener('mouseenter', () => clearTimeout(timer));
+        note.addEventListener('mouseleave', () => { clearTimeout(timer); timer = setTimeout(close, CAP_NOTE_MS / 3); });
+        return x;
+    }
+
+    // Said once, on the first wall after 3.17 switched Direct Play on for
+    // someone who had "off" saved (see loadPlayerSettings), with the way
+    // back for anyone who had turned it off on purpose.
+    function showDirectPlayNote() {
+        const note = document.createElement('div');
+        note.id = 'mv-dp-note';
+        note.className = 'mv-wall-note';
+        note.setAttribute('role', 'status');
+        const msg = document.createElement('span');
+        msg.textContent = 'Direct Play is on now: your files play as they are, and one your browser can\'t play goes to Stash\'s transcode by itself. ';
+        const off = document.createElement('button');
+        off.type = 'button';
+        off.className = 'mv-note-link';
+        off.textContent = 'Turn it off';
+        const close = () => note.remove();
+        off.addEventListener('click', () => {
+            playerSettings.directPlay = false;
+            savePlayerSettings();
+            applyQualityToAllCells();
+            msg.textContent = 'Direct Play is off: every tile uses Stash\'s transcode. Settings can turn it back on.';
+            setTimeout(close, 6000);
+        });
+        msg.append(off);
+        note.append(msg, noteParts(note, close));
+        noteStack().appendChild(note);
+    }
+
     // Said once a page, when a tile first has to wait.
     function showCapNote() {
         if (capNoteShown) return;
         capNoteShown = true;
         const note = document.createElement('div');
         note.id = 'mv-cap-note';
+        note.className = 'mv-wall-note';
         note.setAttribute('role', 'status');
         const msg = document.createElement('span');
         msg.textContent = `Your browser plays ${HTTP1_VIDEOS} videos at once from Stash over HTTP/1.1. To play up to ${MAX_TILES}, open Stash through a proxy that speaks HTTP/2. `;
@@ -3253,19 +3314,8 @@
         more.rel = 'noopener';
         more.textContent = 'Learn more';
         msg.append(more);
-        const close = document.createElement('button');
-        close.type = 'button';
-        close.className = 'mv-undo-close';
-        close.title = 'Close';
-        close.setAttribute('aria-label', 'Close');
-        close.textContent = '\u00d7';
-        close.addEventListener('click', closeCapNote);
-        // The pointer on it holds it, as on Undo's.
-        let timer = setTimeout(closeCapNote, CAP_NOTE_MS);
-        note.addEventListener('mouseenter', () => clearTimeout(timer));
-        note.addEventListener('mouseleave', () => { clearTimeout(timer); timer = setTimeout(closeCapNote, CAP_NOTE_MS / 3); });
-        note.append(msg, close);
-        document.body.appendChild(note);
+        note.append(msg, noteParts(note, closeCapNote));
+        noteStack().appendChild(note);
     }
 
     function closeCapNote() {
@@ -6931,6 +6981,10 @@
             catch { return {}; }
         })();
         playerSettings = loadPlayerSettings(savedSettings);
+        if (savedSettings.directPlay === false && !savedSettings.directPlay317) {
+            savePlayerSettings();
+            showDirectPlayNote();
+        }
         applyFocusMode(playerSettings.focusMode);
 
         // Seed the local cache from the authoritative config before

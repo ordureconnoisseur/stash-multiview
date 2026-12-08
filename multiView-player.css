@@ -248,18 +248,25 @@ body.mv-idle .mv-undo-btn,
 body.mv-idle .mv-undo-close,
 body.mv-idle .mv-auto-menu-item { cursor: pointer !important; }
 
-/* Said once a page when a tile first waits for its turn (videoCap in the
-   player): why, and where to read how to lift it. Under the top bar, so
-   Undo's note never covers it. */
-#mv-cap-note {
+/* The wall's notes: said once a page when a tile first waits for its turn
+   (videoCap in the player), and once when 3.17 switched Direct Play on.
+   One under another under the top bar, so Undo's note never covers them. */
+#mv-notes {
     position: fixed;
     left: 0;
     right: 0;
     top: 54px;
+    z-index: 300;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+}
+.mv-wall-note {
+    pointer-events: auto;
     width: fit-content;
     max-width: min(560px, calc(100vw - 24px));
-    margin: 0 auto;
-    z-index: 300;
     display: flex;
     align-items: flex-start;
     gap: 10px;
@@ -273,12 +280,16 @@ body.mv-idle .mv-auto-menu-item { cursor: pointer !important; }
     line-height: 1.45;
     cursor: default;
 }
-#mv-cap-note a { color: var(--mv-accent); text-decoration: none; white-space: nowrap; }
-#mv-cap-note a:hover { text-decoration: underline; }
-body.mv-idle #mv-cap-note,
-body.mv-idle #mv-cap-note * { cursor: auto !important; }
-body.mv-idle #mv-cap-note a,
-body.mv-idle #mv-cap-note .mv-undo-close { cursor: pointer !important; }
+.mv-wall-note a,
+.mv-note-link { color: var(--mv-accent); text-decoration: none; white-space: nowrap; }
+.mv-note-link { padding: 0; border: none; background: none; font: inherit; cursor: pointer; }
+.mv-wall-note a:hover,
+.mv-note-link:hover { text-decoration: underline; }
+body.mv-idle .mv-wall-note,
+body.mv-idle .mv-wall-note * { cursor: auto !important; }
+body.mv-idle .mv-wall-note a,
+body.mv-idle .mv-wall-note .mv-note-link,
+body.mv-idle .mv-wall-note .mv-undo-close { cursor: pointer !important; }
 
 .mv-auto-menu-hint {
     max-width: 170px;
