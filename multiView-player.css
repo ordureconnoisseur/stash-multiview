@@ -782,15 +782,16 @@ body.mv-idle #mv-cell-menu a { cursor: pointer !important; }
 .mv-cm-chip-add.mv-off { opacity: 0.35; cursor: default; }
 .mv-cm-chip-add.mv-off:hover { background: none; color: #999; }
 .mv-cm-chip-main:disabled, .mv-cm-chip-add:disabled { opacity: 0.5; cursor: default; }
-.mv-sheet .mv-cm-chip-main, .mv-sheet .mv-cm-chip-add { height: 36px; }
+/* On a phone, chips are a full finger tall, as the sheet's other rows. */
+.mv-sheet .mv-cm-chip-main, .mv-sheet .mv-cm-chip-add { height: 44px; }
 /* ⏭ held: it fills while the hold counts, then gives a similar scene. */
 .mv-cell-next { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .mv-cell-next.is-holding { animation: mv-hold-next 450ms linear forwards; }
 @keyframes mv-hold-next { from { box-shadow: inset 0 0 0 0 var(--mv-accent-tint); } to { box-shadow: inset 0 0 0 24px var(--mv-accent-tint); } }
 .mv-sheet .mv-cm-chip-main { font-size: 14px; }
-.mv-sheet .mv-cm-chip { border-radius: 18px; }
+.mv-sheet .mv-cm-chip { border-radius: 22px; }
 .mv-sheet .mv-cm-chip-pic { width: 28px; height: 28px; }
-.mv-sheet .mv-cm-chip-add { width: 34px; border-radius: 0 18px 18px 0; }
+.mv-sheet .mv-cm-chip-add { width: 40px; border-radius: 0 22px 22px 0; }
 .mv-cm-btn.mv-cm-remove { flex: none; margin-top: 8px; }
 /* Another tile of this scene: a row of its own, under Rotate and Flip. */
 .mv-cm-btn.mv-cm-copy { flex: none; margin-bottom: 6px; }
