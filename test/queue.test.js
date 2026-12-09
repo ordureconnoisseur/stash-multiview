@@ -695,3 +695,21 @@ test('in Stash\'s engine the file\'s last value is the backend\'s answer', () =>
     assert.equal(out.Output.status, 'written');
     assert.equal(config.queue, '[]');
 });
+
+test('the hooks: a scene or a clip deleted in Stash comes off the wall', () => {
+    const stash = fakeStash(['5', A, '7', '5', IMG(3)]);
+    // Every tile of the scene goes.
+    let out = Q.serve({ hookContext: { type: 'Scene.Destroy.Post', id: 5, input: { id: '5' } } }, stash.gqlDo, 'me');
+    assert.equal(out.status, 'written');
+    assert.deepEqual(stash.stored(), [A, '7', IMG(3)]);
+    // A clip, the same.
+    Q.serve({ hookContext: { type: 'Image.Destroy.Post', id: '3' } }, stash.gqlDo, 'me');
+    assert.deepEqual(stash.stored(), [A, '7']);
+    // One not on the wall takes no lock and writes nothing; nor does another hook.
+    const writes = stash.writes();
+    assert.equal(Q.serve({ hookContext: { type: 'Scene.Destroy.Post', id: '99' } }, stash.gqlDo, 'me').status, 'skipped');
+    assert.equal(Q.serve({ hookContext: { type: 'Scene.Update.Post', id: '7' } }, stash.gqlDo, 'me').status, 'skipped');
+    assert.equal(Q.serve({ hookContext: { type: 'Scene.Destroy.Post' } }, stash.gqlDo, 'me').status, 'skipped');
+    assert.equal(stash.writes(), writes);
+    assert.deepEqual(stash.stored(), [A, '7']);
+});

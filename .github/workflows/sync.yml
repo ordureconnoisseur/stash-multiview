@@ -18,7 +18,9 @@ jobs:
         run: |
           mkdir -p plugins-repo/plugins/multiView
           cp -r * plugins-repo/plugins/multiView/ 2>/dev/null || true
-          rm -rf plugins-repo/plugins/multiView/.github
+          # The tests (node --test) ship only on GitHub: multiView.yml serves the
+          # whole plugin dir over the web.
+          rm -rf plugins-repo/plugins/multiView/.github plugins-repo/plugins/multiView/test
           # Strip the cloned plugins-repo that cp -r picked up — leaving it
           # creates an embedded git submodule reference. Refract additionally
           # strips screenshots/ here for install-zip size.

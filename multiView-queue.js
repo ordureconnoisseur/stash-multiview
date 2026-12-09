@@ -626,10 +626,22 @@
         }
         throw new Error(`${BACKEND_ERROR} the queue stayed busy, so the change was not made`);
     }
+    // The plugin's hooks (multiView.yml): a scene or an image clip deleted
+    // in Stash comes off the wall, every tile of it. Null for any other.
+    function hookChange(hook) {
+        const type = hook.type || hook.Type;
+        const id = hook.id || hook.ID || (hook.input && hook.input.id);
+        if (!id) return null;
+        if (type === 'Scene.Destroy.Post') return { op: 'removeScene', id: String(id) };
+        if (type === 'Image.Destroy.Post') return { op: 'toggleImage', id: String(id), want: false };
+        return null;
+    }
     function serve(args, gqlDo, who, sleep, now) {
         sleep = sleep || (() => {});
         now = now || Date.now;
-        const c = typeof args.change === 'string' ? JSON.parse(args.change) : args.change;
+        const hook = args.hookContext;
+        const c = hook ? hookChange(hook) : typeof args.change === 'string' ? JSON.parse(args.change) : args.change;
+        if (hook && !c) return { status: 'skipped', queue: null, hit: null };
         const answer = (status, items, hit) => ({ status, queue: JSON.stringify(items), hit: hit ? JSON.stringify(hit) : null });
         const first = readStored(gqlDo);
         if (!c) return answer('read', first.items, null);
@@ -665,7 +677,7 @@
         parseQueue, queueFromReply, checkWriteReply, configIO, createStore,
         slotKey, sameFilter, copyRank, slotRef, slotIndexFor,
         removeSlot, swapSlots, writeSlot, writeSlots, copySlot, insertAfterSlot, appendSlots,
-        applyChange, sendSlots, sendChange, answerOf, serve, serveStash,
+        applyChange, sendSlots, sendChange, answerOf, hookChange, serve, serveStash,
         planResolve, planPreserving,
     });
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
