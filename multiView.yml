@@ -1,11 +1,17 @@
 name: Stash Multiview
 description: Put scenes and live search filters on a wall and watch up to 16 at once. Moving tiles go on through the scenes a search matches.
-version: 3.17.2
+version: 3.18.0
 url: https://github.com/ordureconnoisseur/stash-multiview
+# The queue's backend: Stash runs multiView-queue.js in its own JavaScript
+# engine for runPluginOperation (see serve there).
+exec:
+  - multiView-queue.js
+interface: js
 ui:
   assets:
     /: .
   javascript:
+    - multiView-queue.js
     - multiView.js
   css:
     - multiView.css

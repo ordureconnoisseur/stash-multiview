@@ -230,10 +230,11 @@
     // ── Shared queue source of truth: Stash plugin config ────────────
     // Config is authoritative and localStorage a local cache (createStore in
     // multiView-queue.js). The player seeds the cache from config on load,
-    // polls it, and writes its own changes back to config read-modify-write,
-    // so it never clobbers a concurrent change from another client. A
-    // failed read is never taken for an empty queue: nothing is written on
-    // top of it, and the cache stays.
+    // polls it, and sends each change of its own to the plugin's backend,
+    // which makes it on the stored queue in one request, so it never
+    // clobbers a concurrent change from another client. A failed read is
+    // never taken for an empty queue: nothing is written on top of it, and
+    // the cache stays.
     const store = Q.createStore({
         ...Q.configIO((url, init) => fetch(url, init)),
         cache: {
@@ -245,8 +246,17 @@
     const saveQueue = store.saveCached;
     // The stored queue, read now. Throws when the read failed.
     const fetchConfigQueue = store.read;
-    // Returns 'written', 'skipped' (the mutator returned null) or 'failed'.
-    const mutateConfigQueue = store.mutate;
+    // Change `c` (applyChange in multiView-queue.js) made to the stored
+    // queue. `onWritten(hit, after)` runs once it is written, before the
+    // status comes back (Undo waits on that): `hit` is what it did, `after`
+    // the stored queue it left, as JSON. Gives 'written', 'skipped' (it
+    // didn't apply there) or 'failed'.
+    function changeQueue(c, onWritten) {
+        return store.change(c).then(r => {
+            if (r.status === 'written' && onWritten) onWritten(r.hit, JSON.stringify(r.items));
+            return r.status;
+        });
+    }
     // True if the cache changed (so the caller can re-resolve + re-render
     // the wall).
     const seedCacheFromConfig = store.seed;
@@ -1070,17 +1080,20 @@
     const PREV_TITLE = 'Back to the start';
     const PREV_TITLE_FOLLOWS = 'Back to the start, or in the first 3 seconds, the scene before';
 
-    // Undo's own write: `restore(items)` goes in only while the stored queue
-    // is `after` (JSON), the queue the action wrote. `wrote` is the action's
-    // write, which may still be on its way. Null: go on and undo the wall.
-    // That includes an action that stored nothing (its slot wasn't in the
-    // stored queue): there is nothing to put back there, only on the wall.
+    // Undo's own write: `restore(items)` of `after` (JSON), the queue the
+    // action wrote, goes in only while the stored queue is still that.
+    // `wrote` is the action's write, which may still be on its way. Null: go
+    // on and undo the wall. That includes an action that stored nothing (its
+    // slot wasn't in the stored queue): there is nothing to put back there,
+    // only on the wall.
     async function undoStored(wrote, getAfter, restore) {
         const st = await wrote;
         if (st === 'skipped') return null;
         if (st !== 'written') return UNDO_FAILED;
         const after = getAfter();
-        const res = await mutateConfigQueue(items => JSON.stringify(items) === after ? restore(items) : null);
+        const items = after === null ? null : restore(JSON.parse(after));
+        if (!items) return UNDO_CHANGED;
+        const res = await changeQueue({ op: 'replace', expect: after, items });
         return res === 'written' ? null : res === 'failed' ? UNDO_FAILED : UNDO_CHANGED;
     }
 
@@ -1101,15 +1114,10 @@
         queue.splice(idx, 1);
         const raw = getQueue();
         if (Q.removeSlot(raw, ref)) saveQueue(raw);
-        // Persist the removal to config (RMW) so other clients see it,
-        // locating the slot the same way in the live config.
+        // The removal stored too, so other clients see it, the slot found
+        // the same way in the stored queue.
         let removed = null, after = null;
-        const wrote = mutateConfigQueue(items => {
-            removed = Q.removeSlot(items, ref);
-            if (!removed) return null;
-            after = JSON.stringify(items);
-            return items;
-        });
+        const wrote = changeQueue({ op: 'removeSlot', ref }, (hit, json) => { removed = hit; after = json; });
         unmutedIds.delete(String(id));
         filterBackedCells.delete(String(id));
         disconnectAudio(id);
@@ -1381,17 +1389,13 @@
     // Clear the wall: every tile goes, with Undo while the wall stays empty.
     async function clearWall() {
         let cleared = null;
-        const res = await mutateConfigQueue(items => {
-            if (!items.length) return null;
-            cleared = items;
-            return [];
-        });
+        const res = await changeQueue({ op: 'clear' }, hit => { cleared = hit.cleared; });
         if (res === 'failed') { alert('Stash did not answer, so the wall was not cleared.'); return; }
         if (res !== 'written' || !cleared) return;
         resyncFromCache();
         const n = cleared.length;
         showUndo(`Cleared the wall: ${n} tile${n === 1 ? '' : 's'}.`, async () => {
-            const back = await mutateConfigQueue(items => items.length ? null : cleared);
+            const back = await changeQueue({ op: 'replace', expect: '[]', items: cleared });
             if (back === 'failed') return UNDO_FAILED;
             if (back !== 'written') return UNDO_CHANGED;
             resyncFromCache();
@@ -1411,13 +1415,6 @@
         // Both stored slots are found before anything moves.
         const a = slotRefOf(idA), b = slotRefOf(idB);
         let swapped = null, after = null;   // where config's slots were, and what it became
-        const swapStored = items => {
-            const places = Q.swapSlots(items, a, b);
-            if (!places) return null;
-            swapped = places;
-            after = JSON.stringify(items);
-            return items;
-        };
         swapCells(cellA, cellB);
         // Two tiles of one filter have identical slots, and two tiles of one
         // scene the same id: the stored queue stays as it is, and `queue`
@@ -1426,10 +1423,9 @@
         const stored = !twins && !sameFilter(a.filterItem, b.filterItem);
         let wrote = null;
         if (stored) {
-            const raw = swapStored(getQueue());
-            if (raw) saveQueue(raw);
-            swapped = after = null;
-            wrote = mutateConfigQueue(swapStored);
+            const raw = getQueue();
+            if (Q.swapSlots(raw, a, b)) saveQueue(raw);
+            wrote = changeQueue({ op: 'swapSlots', a, b }, (hit, json) => { swapped = hit; after = json; });
         }
         // A tile is its slot, not its scene: a moving tile that moves on (Auto
         // Next, Next all) is still the same tile, in the same place.
@@ -1455,7 +1451,7 @@
                 if (!inPlace()) {
                     // The wall changed while Undo was on its way: the stored
                     // queue goes back to the swap, to match the wall.
-                    if (undone) await mutateConfigQueue(items => JSON.stringify(items) === undone ? flip(items) : null);
+                    if (undone) await changeQueue({ op: 'replace', expect: undone, items: flip(JSON.parse(undone)) });
                     return WALL_CHANGED;
                 }
             }
@@ -4399,19 +4395,11 @@
     // Write `entry` over the tile's slot, in the cache now and in config.
     // Gives the write, and where it went and what was there, for Undo.
     function rewriteSlot(id, entry) {
-        const ref = slotRefOf(id);
         const done = { at: -1, was: null, after: null };
-        const change = items => {
-            const hit = Q.writeSlot(items, ref, entry);
-            if (!hit) return null;
-            done.at = hit.at;
-            done.was = hit.was;
-            done.after = JSON.stringify(items);
-            return items;
-        };
-        const raw = change(getQueue());
-        if (raw) saveQueue(raw);
-        done.wrote = mutateConfigQueue(change);
+        const c = { op: 'writeSlot', ref: slotRefOf(id), entry };
+        const raw = getQueue();
+        if (Q.applyChange(raw, c)) saveQueue(raw);
+        done.wrote = changeQueue(c, (hit, json) => { done.at = hit.at; done.was = hit.was; done.after = json; });
         return done;
     }
 
@@ -4531,20 +4519,12 @@
         if (idx < 0 || !video || isImageKey(id) || isNoneKey(id)) return 'The wall changed meanwhile. Try again.';
         const scene = sceneOf(id);
         const follows = filterBackedCells.get(id) || null;
-        const ref = slotRefOf(id);
         const done = { at: -1, was: null, after: null };
-        const change = items => {
-            const hit = Q.copySlot(items, ref, scene);
-            if (!hit) return null;
-            done.at = hit.at;
-            done.was = hit.was;
-            done.after = JSON.stringify(items);
-            return items;
-        };
-        const raw = change(getQueue());
-        if (!raw) return 'The wall changed meanwhile. Try again.';
+        const c = { op: 'copySlot', ref: slotRefOf(id), scene };
+        const raw = getQueue();
+        if (!Q.applyChange(raw, c)) return 'The wall changed meanwhile. Try again.';
         saveQueue(raw);
-        const wrote = mutateConfigQueue(change);
+        const wrote = changeQueue(c, (hit, json) => { done.at = hit.at; done.was = hit.was; done.after = json; });
         const playedTo = from ?? effectivePlayhead(video, id);
         const length = sceneDuration(id, video);
         let n = 1;
@@ -4601,19 +4581,12 @@
         if (!pick) return kind === 'like' ? NO_SIMILAR : `No scenes of ${entity.name} that aren't on the wall already.`;
         const idx = queue.indexOf(id);
         if (idx < 0 || onWall(pick)) return 'The wall changed meanwhile. Try again.';
-        const ref = slotRefOf(id);
         const done = { at: -1, after: null };
-        const change = items => {
-            const hit = Q.insertAfterSlot(items, ref, { type: 'filter', filter: { ...item.filter } });
-            if (!hit) return null;
-            done.at = hit.at;
-            done.after = JSON.stringify(items);
-            return items;
-        };
-        const raw = change(getQueue());
-        if (!raw) return WALL_FULL;
+        const c = { op: 'insertAfterSlot', ref: slotRefOf(id), entry: { type: 'filter', filter: { ...item.filter } } };
+        const raw = getQueue();
+        if (!Q.applyChange(raw, c)) return WALL_FULL;
         saveQueue(raw);
-        const wrote = mutateConfigQueue(change);
+        const wrote = changeQueue(c, (hit, json) => { done.at = hit.at; done.after = json; });
         queue.splice(idx + 1, 0, pick);
         filterBackedCells.set(pick, item);
         await loadSceneMeta([pick]);
@@ -6496,20 +6469,14 @@
         const ids = found.filter(id => !onWall(id));
         if (!ids.length) return noScenesWhy(item);
         const done = { at: -1, k: 0, after: null };
-        const change = items => {
-            const hit = Q.appendSlots(items, ids.length, () => cloneItem(item));
-            if (!hit) return null;
-            done.at = hit.at;
-            done.k = hit.k;
-            done.after = JSON.stringify(items);
-            return items;
-        };
+        const c = { op: 'appendSlots', count: ids.length, entry: cloneItem(item) };
         const cacheBefore = getQueue();
-        const raw = change(getQueue());
-        if (!raw) return WALL_FULL_ADD;
-        const added = ids.slice(0, done.k);
+        const raw = getQueue();
+        const here = Q.applyChange(raw, c);
+        if (!here) return WALL_FULL_ADD;
+        const added = ids.slice(0, here.k);
         saveQueue(raw);
-        const wrote = mutateConfigQueue(change);
+        const wrote = changeQueue(c, (hit, json) => { done.at = hit.at; done.k = hit.k; done.after = json; });
         queue = [...queue, ...added];
         for (const id of added) filterBackedCells.set(id, item);
         await loadSceneMeta(added);
@@ -6551,18 +6518,12 @@
         }
         if (!pairs.length) return 'The wall changed meanwhile. Try again.';
         // Their stored slots, every one found before any is written over.
-        const refs = pairs.map(p => slotRefOf(p.old));
         const done = { was: [], after: null };
-        const change = items => {
-            done.was = Q.writeSlots(items, refs, () => cloneItem(item));
-            if (!done.was.length) return null;
-            done.after = JSON.stringify(items);
-            return items;
-        };
+        const c = { op: 'writeSlots', refs: pairs.map(p => slotRefOf(p.old)), entry: cloneItem(item) };
         const cacheBefore = getQueue();
-        const raw = change(getQueue());
-        if (raw) saveQueue(raw);
-        const wrote = mutateConfigQueue(change);
+        const raw = getQueue();
+        if (Q.applyChange(raw, c)) saveQueue(raw);
+        const wrote = changeQueue(c, (hit, json) => { done.was = hit; done.after = json; });
         for (const p of pairs) {
             retile(p.old, p.neu, false);
             filterBackedCells.set(p.neu, item);

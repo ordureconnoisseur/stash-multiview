@@ -26,33 +26,70 @@ function wall(...tiles) {
 // What is left of `items` after the one at `at` goes.
 const without = (items, at) => items.filter((_, i) => i !== at);
 
-// A fake Stash for configIO: config holds `queue`; `readReply()`, when
-// given, answers the reads instead ('network' for a fetch that fails).
-function fakeStash(queue, { readReply, writeReply } = {}) {
-    let stored = JSON.stringify(queue);
+// A fake Stash: the plugin's config holds `queue` (`config` replaces it
+// whole; null: no multiView config at all). runPluginOperation runs the
+// real backend (Q.serve) over it, and configurePlugin replaces the whole
+// config, as Stash's does. `readReply()`, when given, answers every read of
+// the config instead, the backend's own too ('network' for a fetch that
+// fails); `writeReply()` every save. `noBackend`: a Stash that doesn't run
+// it. `onSleep(n)`: the backend waits, its n-th time (others may change the
+// config meanwhile); `clock` its time.
+function fakeStash(queue, { config, readReply, writeReply, noBackend, onSleep, clock } = {}) {
+    let stored = config !== undefined ? config : { queue: JSON.stringify(queue) };
     const calls = [];
+    let sleeps = 0;
     const answer = (status, body) => ({
         ok: status >= 200 && status < 300,
         json: async () => typeof body === 'string' ? JSON.parse(body) : body,
     });
+    const okReply = r => r.status >= 200 && r.status < 300 && typeof r.body === 'object' && !r.body.errors?.length;
+    // Stash's side of a read and a save, as the backend's gql.Do has them.
+    const readData = () => {
+        if (!readReply) return { configuration: { plugins: stored === null ? {} : { multiView: stored } } };
+        const r = readReply();
+        if (r === 'network' || !okReply(r)) throw new Error('read failed');
+        return r.body.data;
+    };
+    const saveData = input => {
+        if (writeReply && !okReply(writeReply())) throw new Error('write refused');
+        stored = { ...input };
+        calls.push({ query: 'configurePlugin (backend)' });
+        return { configurePlugin: {} };
+    };
+    const gqlDo = (q, v) => q.includes('configurePlugin') ? saveData(v.input) : readData();
     const request = async (url, init) => {
         assert.equal(url, '/graphql');
         const body = JSON.parse(init.body);
         calls.push(body);
+        if (readReply && readReply() === 'network') throw new TypeError('Failed to fetch');
+        if (body.query.includes('runPluginOperation')) {
+            if (noBackend) return answer(200, { errors: [{ message: 'empty exec value' }], data: { runPluginOperation: null } });
+            const now = clock || Date.now;
+            const sleep = () => { sleeps++; if (onSleep) onSleep(sleeps, api); };
+            try {
+                return answer(200, { data: { runPluginOperation: Q.serve(body.variables.args, gqlDo, 'me', sleep, now) } });
+            } catch (e) {
+                return answer(200, { errors: [{ message: e.message.startsWith('multiView:') ? e.message : 'multiView: ' + e.message }], data: { runPluginOperation: null } });
+            }
+        }
         if (body.query.includes('configurePlugin')) {
             if (writeReply) { const r = writeReply(); return answer(r.status, r.body); }
-            stored = body.variables.input.queue;
+            stored = { ...(stored || {}), ...body.variables.input };
             return answer(200, { data: { configurePlugin: {} } });
         }
-        const r = readReply ? readReply() : { status: 200, body: { data: { configuration: { plugins: { multiView: { queue: stored } } } } } };
-        if (r === 'network') throw new TypeError('Failed to fetch');
-        return answer(r.status, r.body);
+        if (readReply) { const r = readReply(); return answer(r.status, r.body); }
+        return answer(200, { data: readData() });
     };
-    return {
+    const api = {
         request,
-        stored: () => JSON.parse(stored),
+        gqlDo,
+        stored: () => JSON.parse(stored?.queue || '[]'),
+        config: () => stored,
+        set: values => { stored = { ...stored, ...values }; },
         writes: () => calls.filter(c => c.query.includes('configurePlugin')).length,
+        ops: () => calls.filter(c => c.query.includes('runPluginOperation')).length,
     };
+    return api;
 }
 
 // A store over a fake Stash, with an in-memory cache holding `cached`.
@@ -323,68 +360,104 @@ test('a failed or empty read never overwrites the saved queue', async t => {
         'a body that is no JSON': { status: 502, body: '<html>Bad gateway</html>' },
         'no answer': 'network',
     };
-    for (const [why, reply] of Object.entries(failures)) {
-        await t.test(why, async () => {
-            const stash = fakeStash(saved, { readReply: () => reply });
-            const { store, cache } = storeOver(stash, saved);
-            const before = cache.text;
-            await assert.rejects(store.read());
-            // A + on a scene, a removal, and a wipe: none is written.
-            assert.equal(await store.mutate(items => { items.push('42'); return items; }), 'failed');
-            assert.equal(await store.mutate(items => (Q.removeSlot(items, { id: '2', rank: 0 }), items)), 'failed');
-            assert.equal(await store.mutate(() => []), 'failed');
-            assert.equal(stash.writes(), 0);
-            assert.deepEqual(stash.stored(), saved);
-            assert.equal(cache.text, before);
-            // The poll keeps the cache, so the wall stays.
-            assert.equal(await store.seed(), false);
-            assert.equal(cache.text, before);
-            assert.equal(store.busy(), false);
-        });
+    for (const noBackend of [false, true]) {
+        for (const [why, reply] of Object.entries(failures)) {
+            await t.test(`${why}${noBackend ? ', no backend' : ''}`, async () => {
+                const stash = fakeStash(saved, { readReply: () => reply, noBackend });
+                const { store, cache } = storeOver(stash, saved);
+                const before = cache.text;
+                await assert.rejects(store.read());
+                // A + on a scene, a removal, and a wipe: none is written.
+                assert.equal((await store.change({ op: 'toggleScene', id: '42', want: true })).status, 'failed');
+                assert.equal((await store.change({ op: 'removeSlot', ref: { id: '2', rank: 0 } })).status, 'failed');
+                assert.equal((await store.change({ op: 'replace', items: [] })).status, 'failed');
+                assert.equal(stash.writes(), 0);
+                assert.deepEqual(stash.stored(), saved);
+                assert.equal(cache.text, before);
+                // The poll keeps the cache, so the wall stays.
+                assert.equal(await store.seed(), false);
+                assert.equal(cache.text, before);
+                assert.equal(store.busy(), false);
+            });
+        }
     }
 
     await t.test('a config with no queue in it yet is an empty queue', async () => {
-        for (const plugins of [{}, { multiView: {} }, { multiView: { queue: '' } }]) {
-            const stash = fakeStash([], { readReply: () => ({ status: 200, body: { data: { configuration: { plugins } } } }) });
-            const { store } = storeOver(stash, ['9']);
-            assert.deepEqual(await store.read(), []);
-            assert.equal(await store.mutate(items => { items.push('42'); return items; }), 'written');
-            assert.equal(stash.writes(), 1);
+        for (const noBackend of [false, true]) {
+            for (const config of [null, {}, { queue: '' }]) {
+                const stash = fakeStash([], { config, noBackend });
+                const { store } = storeOver(stash, ['9']);
+                assert.deepEqual(await store.read(), []);
+                assert.equal((await store.change({ op: 'toggleScene', id: '42', want: true })).status, 'written');
+                assert.deepEqual(stash.stored(), ['42']);
+            }
         }
     });
 });
 
 // Regression: fcecc68. A refused write was cached as if it were saved.
 test('a refused write is no write', async () => {
-    for (const reply of [{ status: 200, body: { errors: [{ message: 'no' }] } }, { status: 500, body: { data: {} } }, { status: 200, body: 'not json' }]) {
-        const stash = fakeStash(['1'], { writeReply: () => reply });
-        const { store, cache } = storeOver(stash, ['1']);
-        assert.equal(await store.mutate(items => { items.push('2'); return items; }), 'failed');
-        assert.deepEqual(JSON.parse(cache.text), ['1']);
-        assert.deepEqual(stash.stored(), ['1']);
+    for (const noBackend of [false, true]) {
+        for (const reply of [{ status: 200, body: { errors: [{ message: 'no' }] } }, { status: 500, body: { data: {} } }, { status: 200, body: 'not json' }]) {
+            const stash = fakeStash(['1'], { writeReply: () => reply, noBackend });
+            const { store, cache } = storeOver(stash, ['1']);
+            assert.equal((await store.change({ op: 'toggleScene', id: '2', want: true })).status, 'failed');
+            assert.deepEqual(JSON.parse(cache.text), ['1']);
+            assert.deepEqual(stash.stored(), ['1']);
+        }
     }
 });
 
 test('a change is made to the queue as stored now, and cached', async () => {
-    // The cache is behind: another client added '9' since.
-    const stash = fakeStash(['1', A, '9']);
-    const { store, cache } = storeOver(stash, ['1', A]);
-    const w = wall('1', ['31', A]);
-    let removed = null;
-    const res = await store.mutate(items => { removed = Q.removeSlot(items, w.ref('31')); return removed && items; });
-    assert.equal(res, 'written');
-    assert.deepEqual(removed, { at: 1, entry: A });
-    assert.deepEqual(stash.stored(), ['1', '9']);
-    assert.deepEqual(store.cached(), ['1', '9']);
-    assert.equal(cache.text, JSON.stringify(['1', '9']));
+    for (const noBackend of [false, true]) {
+        // The cache is behind: another client added '9' since.
+        const stash = fakeStash(['1', A, '9'], { noBackend });
+        const { store, cache } = storeOver(stash, ['1', A]);
+        const w = wall('1', ['31', A]);
+        const res = await store.change({ op: 'removeSlot', ref: w.ref('31') });
+        assert.equal(res.status, 'written');
+        assert.deepEqual(res.hit, { at: 1, entry: A });
+        assert.deepEqual(res.items, ['1', '9']);
+        assert.deepEqual(stash.stored(), ['1', '9']);
+        assert.deepEqual(store.cached(), ['1', '9']);
+        assert.equal(cache.text, JSON.stringify(['1', '9']));
+    }
 });
 
 test('a change with nothing to do writes nothing, and the cache catches up', async () => {
-    const stash = fakeStash(['1', '9']);
+    for (const noBackend of [false, true]) {
+        const stash = fakeStash(['1', '9'], { noBackend });
+        const { store } = storeOver(stash, ['1']);
+        assert.equal((await store.change({ op: 'toggleScene', id: '1', want: true })).status, 'skipped');
+        assert.equal(stash.writes(), 0);
+        assert.deepEqual(store.cached(), ['1', '9']);
+    }
+});
+
+test('a Stash that does not run the backend is asked once, then changed from here', async () => {
+    const stash = fakeStash(['1'], { noBackend: true });
     const { store } = storeOver(stash, ['1']);
-    assert.equal(await store.mutate(() => null), 'skipped');
+    assert.equal((await store.change({ op: 'toggleScene', id: '2', want: true })).status, 'written');
+    assert.equal((await store.change({ op: 'toggleScene', id: '3', want: true })).status, 'written');
+    assert.equal(stash.ops(), 1);
+    assert.deepEqual(stash.stored(), ['1', '2', '3']);
+});
+
+test('a failing backend is a failure: nothing is changed from here instead', async () => {
+    // The backend's own error (its read failed, say): no write from the page.
+    const stash = fakeStash(['1']);
+    const { store } = storeOver(stash, ['1']);
+    stash.set({ queueLock: `other@${Date.now()}` });
+    const io = Q.configIO(async (url, init) => {
+        const body = JSON.parse(init.body);
+        if (body.query.includes('runPluginOperation')) return { ok: true, json: async () => ({ errors: [{ message: 'multiView: config read failed' }], data: { runPluginOperation: null } }) };
+        return stash.request(url, init);
+    });
+    assert.equal((await Q.sendChange(io, { op: 'toggleScene', id: '2', want: true })).status, 'failed');
     assert.equal(stash.writes(), 0);
-    assert.deepEqual(store.cached(), ['1', '9']);
+    // An HTTP error, the same.
+    const io500 = Q.configIO(async () => ({ ok: false, json: async () => ({}) }));
+    assert.equal((await Q.sendChange({ ...io500, read: async () => ['1'], write: async () => assert.fail('wrote') }, { op: 'clear' })).status, 'failed');
 });
 
 test('the cache reads as the player has always read it', () => {
@@ -419,10 +492,10 @@ test('a poll whose read crossed a write drops what it read', async () => {
         cache,
     });
     const poll = store.seed();                 // its read is out
-    const change = store.mutate(items => items.filter(x => x !== '2'));
+    const change = store.change({ op: 'removeScene', id: '2' });
     assert.equal(store.busy(), true);
     reads[1](['1', '2']);                     // the change's read
-    assert.equal(await change, 'written');
+    assert.equal((await change).status, 'written');
     assert.equal(store.busy(), false);
     reads[0](['1', '2']);                     // the poll's, from before the change
     assert.equal(await poll, false);
@@ -438,12 +511,187 @@ test('a poll skips while a write is out', async () => {
         write: () => new Promise(resolve => { release = resolve; }),
         cache,
     });
-    const change = store.mutate(items => [...items, '2']);
+    const change = store.change({ op: 'toggleScene', id: '2', want: true });
     await new Promise(r => setImmediate(r));
     assert.equal(store.busy(), true);
     assert.equal(await store.seed(), false);
     assert.equal(cache.text, '[]');
     release();
-    assert.equal(await change, 'written');
+    assert.equal((await change).status, 'written');
     assert.equal(cache.text, '["1","2"]');
+});
+
+// ── Changes as data, and the backend ───────────────────────────────────
+
+test('each change does what it says, and nothing when it does not apply', () => {
+    const run = (items, c) => { const work = items.slice(); return { hit: Q.applyChange(work, c), items: work }; };
+    // replace: only over the queue it expects, when it says one.
+    assert.deepEqual(run(['1'], { op: 'replace', items: ['2', A] }).items, ['2', A]);
+    assert.equal(run(['1'], { op: 'replace', expect: '["9"]', items: [] }).hit, null);
+    assert.deepEqual(run(['1', A], { op: 'replace', expect: JSON.stringify(['1', A]), items: ['3'] }).items, ['3']);
+    // clear gives what was there; an empty wall is nothing to clear.
+    assert.deepEqual(run(['1', A], { op: 'clear' }), { hit: { cleared: ['1', A] }, items: [] });
+    assert.equal(run([], { op: 'clear' }).hit, null);
+    // toggleScene: on at the end, off takes every tile of it; not when so already, nor past 16.
+    assert.deepEqual(run(['1'], { op: 'toggleScene', id: 2, want: true }).items, ['1', '2']);
+    assert.equal(run(['1'], { op: 'toggleScene', id: '1', want: true }).hit, null);
+    assert.deepEqual(run(['1', '5', A, '5'], { op: 'toggleScene', id: '5', want: false }).items, ['1', A]);
+    assert.equal(run(Array.from({ length: 16 }, (_, i) => String(i)), { op: 'toggleScene', id: '99', want: true }).hit, null);
+    // toggleImage, the same for a clip.
+    assert.deepEqual(run(['1'], { op: 'toggleImage', id: 7, want: true }).items, ['1', IMG(7)]);
+    assert.deepEqual(run([IMG(7), '1', IMG(7)], { op: 'toggleImage', id: '7', want: false }).items, ['1']);
+    // removeItem: the item the list showed, found by value when it moved.
+    assert.deepEqual(run(['1', A, '2'], { op: 'removeItem', index: 1, item: JSON.stringify(A) }).items, ['1', '2']);
+    assert.deepEqual(run(['0', '1', A, '2'], { op: 'removeItem', index: 1, item: JSON.stringify(A) }).items, ['0', '1', '2']);
+    assert.equal(run(['1'], { op: 'removeItem', index: 0, item: '"9"' }).hit, null);
+    // removeScene, replaceScene (a wall tile's Remove and More of).
+    assert.deepEqual(run(['5', A, '5'], { op: 'removeScene', id: '5' }), { hit: { at: [0, 2] }, items: [A] });
+    assert.deepEqual(run(['1', '5', A, '5'], { op: 'replaceScene', id: '5', entry: B }).items, ['1', B, A]);
+    assert.equal(run(['1'], { op: 'replaceScene', id: '5', entry: B }).hit, null);
+    // resize: fewer drops the last ones, more adds the entry; the same is nothing.
+    assert.deepEqual(run(['1', A, '2'], { op: 'resize', count: 1 }), { hit: { dropped: [A, '2'] }, items: ['1'] });
+    assert.deepEqual(run(['1'], { op: 'resize', count: 3, entry: B }).items, ['1', B, B]);
+    assert.equal(run(['1'], { op: 'resize', count: 1 }).hit, null);
+    // An entry put in several places is several entries.
+    const { items } = run([], { op: 'appendSlots', count: 2, entry: A });
+    assert.notEqual(items[0], items[1]);
+    assert.throws(() => Q.applyChange([], { op: 'nonsense' }), /^Error: multiView: no such change/);
+});
+
+test('the Multiview panel adds and replaces as it always has', () => {
+    const run = (items, how, plan) => { const work = items.slice(); return { hit: Q.applyChange(work, { op: 'send', how, plan }), items: work }; };
+    const P = F({ tagId: '9' });
+    // Replace: the tiles that follow something change, the others stay.
+    let r = run(['1', A, B], 'replace', { item: P });
+    assert.deepEqual(r.items, ['1', P, P]);
+    assert.deepEqual(r.hit, { replaced: 2, before: ['1', A, B] });
+    assert.deepEqual(run(['1', IMG(3)], 'replace', { item: P }).hit, { skip: true, why: 'nothingFollows' });
+    // Add: as many as there is room for.
+    r = run(Array.from({ length: 14 }, (_, i) => String(i)), 'add', { item: P, count: 4 });
+    assert.equal(r.items.length, 16);
+    assert.equal(r.hit.added, 2);
+    assert.deepEqual(run(Array.from({ length: 16 }, (_, i) => String(i)), 'add', { item: P, count: 1 }).hit, { skip: true, why: 'wallFull' });
+    // Ticked scenes: those not on yet, in the places of the following tiles, the rest after.
+    r = run(['1', A, '2', B], 'replace', { ticked: ['1', '7', '8', '9'] });
+    assert.deepEqual(r.items, ['1', '7', '2', '8', '9']);
+    assert.deepEqual({ ...r.hit, before: undefined }, { replaced: 2, added: 3, on: 1, cut: 0, before: undefined });
+    assert.deepEqual(run(['1', A], 'add', { ticked: [1] }).hit, { skip: true, why: 'allOn' });
+    r = run(['1', A], 'add', { ticked: ['7', '8'] });
+    assert.deepEqual(r.items, ['1', A, '7', '8']);
+});
+
+test('the backend: one request reads, changes and saves, and lets its lock go', () => {
+    const stash = fakeStash(['1', A]);
+    stash.set({ other: 'kept' });
+    const out = Q.serve({ change: JSON.stringify({ op: 'toggleScene', id: '2', want: true }) }, stash.gqlDo, 'me');
+    assert.equal(out.status, 'written');
+    assert.deepEqual(JSON.parse(out.queue), ['1', A, '2']);
+    assert.deepEqual(stash.stored(), ['1', A, '2']);
+    // configurePlugin replaces the whole config: the rest of it is kept.
+    assert.equal(stash.config().other, 'kept');
+    assert.equal(stash.config().queueLock, '');
+    // A change that doesn't apply takes no lock and saves nothing.
+    const writes = stash.writes();
+    assert.equal(Q.serve({ change: { op: 'toggleScene', id: '2', want: true } }, stash.gqlDo, 'me').status, 'skipped');
+    assert.equal(stash.writes(), writes);
+    // No change: the queue as stored.
+    assert.deepEqual(JSON.parse(Q.serve({}, stash.gqlDo, 'me').queue), ['1', A, '2']);
+});
+
+test('the backend answers with the queue as stored, keys in their order', () => {
+    // Stash's GraphQL would sort the keys of objects it hands back, so the
+    // queue goes as JSON text, and Undo's `expect` matches it.
+    const stash = fakeStash([{ type: 'filter', filter: { tagId: '5' } }]);
+    const out = Q.serve({ change: { op: 'toggleScene', id: '2', want: true } }, stash.gqlDo, 'me');
+    assert.equal(typeof out.queue, 'string');
+    const { items } = Q.answerOf(out);
+    const back = Q.serve({ change: { op: 'replace', expect: JSON.stringify(items), items: [] } }, stash.gqlDo, 'me');
+    assert.equal(back.status, 'written');
+});
+
+test('the backend waits for a change holding the lock, then makes its own on top', () => {
+    // Another change holds the lock, and saves its own change while this
+    // one waits; then lets the lock go.
+    const t = { now: 1000 };
+    const stash = fakeStash(['1'], { clock: () => t.now });
+    stash.set({ queueLock: `other@${t.now}` });
+    let waits = 0;
+    const sleep = () => {
+        waits++;
+        t.now += 10;
+        if (waits === 3) stash.set({ queue: JSON.stringify(['1', '9']), queueLock: '' });
+    };
+    const out = Q.serve({ change: { op: 'toggleScene', id: '2', want: true } }, stash.gqlDo, 'me', sleep, () => t.now);
+    assert.equal(out.status, 'written');
+    assert.deepEqual(stash.stored(), ['1', '9', '2']);
+    assert.ok(waits >= 3);
+});
+
+test('the backend: two taking the lock at once, the later one has it', () => {
+    // While this one waits to be sure of the lock, another takes it over:
+    // this one waits for it, and makes its change on top of the other's.
+    const t = { now: 1000 };
+    const stash = fakeStash(['1']);
+    let taken = false;
+    const sleep = () => {
+        t.now += 40;
+        const lock = stash.config().queueLock || '';
+        if (!taken && lock.startsWith('me@')) {
+            taken = true;
+            stash.set({ queueLock: `other@${t.now}` });
+        } else if (taken && lock.startsWith('other@')) {
+            stash.set({ queue: JSON.stringify(['1', '8']), queueLock: '' });   // the other's change, its lock let go
+        }
+    };
+    const out = Q.serve({ change: { op: 'toggleScene', id: '2', want: true } }, stash.gqlDo, 'me', sleep, () => t.now);
+    assert.equal(out.status, 'written');
+    assert.deepEqual(stash.stored(), ['1', '8', '2']);
+});
+
+test('the backend takes a lock left by a change that died, and gives up on one held too long', () => {
+    const t = { now: 100000 };
+    const stash = fakeStash(['1']);
+    stash.set({ queueLock: `dead@${t.now - 5000}` });
+    const out = Q.serve({ change: { op: 'toggleScene', id: '2', want: true } }, stash.gqlDo, 'me', () => { t.now += 40; }, () => t.now);
+    assert.equal(out.status, 'written');
+    // A lock that is always fresh (another change forever busy): an error, nothing written.
+    const busy = fakeStash(['1']);
+    const sleep = () => { t.now += 50; busy.set({ queueLock: `other@${t.now}` }); };
+    busy.set({ queueLock: `other@${t.now}` });
+    assert.throws(() => Q.serve({ change: { op: 'toggleScene', id: '2', want: true } }, busy.gqlDo, 'me', sleep, () => t.now), /^Error: multiView: the queue stayed busy/);
+    assert.deepEqual(busy.stored(), ['1']);
+});
+
+test('the backend in Stash: its answer is Output, or an Error that says it is ours', () => {
+    const calls = [];
+    const config = { queue: '["1"]' };
+    const gql = {
+        Do(q, v) {
+            calls.push(q);
+            if (q.includes('configurePlugin')) { Object.keys(config).forEach(k => delete config[k]); Object.assign(config, v.input); return {}; }
+            return { configuration: { plugins: { multiView: { ...config } } } };
+        },
+    };
+    globalThis.util = { Sleep() {} };
+    try {
+        const ok = Q.serveStash({ Args: { change: '{"op":"toggleScene","id":"2","want":true}' } }, gql);
+        assert.deepEqual(JSON.parse(ok.Output.queue), ['1', '2']);
+        const bad = Q.serveStash({ Args: { change: '{"op":"nope"}' } }, gql);
+        assert.match(bad.Error, /^multiView: no such change/);
+        const broken = Q.serveStash({ Args: {} }, { Do() { throw new Error('connection refused'); } });
+        assert.equal(broken.Error, 'multiView: connection refused');
+    } finally { delete globalThis.util; }
+});
+
+test('in Stash\'s engine the file\'s last value is the backend\'s answer', () => {
+    // As Stash runs it: no window, no module, `input` and `gql` given.
+    const config = { queue: '["1"]' };
+    const ctx = vm.createContext({
+        input: { Args: { change: '{"op":"clear"}' } },
+        util: { Sleep() {} },
+        gql: { Do(q, v) { if (q.includes('configurePlugin')) { Object.keys(config).forEach(k => delete config[k]); Object.assign(config, v.input); return {}; } return { configuration: { plugins: { multiView: { ...config } } } }; } },
+    });
+    const out = vm.runInContext(fs.readFileSync(SRC, 'utf8'), ctx);
+    assert.equal(out.Output.status, 'written');
+    assert.equal(config.queue, '[]');
 });

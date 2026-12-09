@@ -1,8 +1,14 @@
 // multiView's queue without the page: what the stored queue holds, where a
-// tile's slot is in it, the changes the player makes to it, and the
-// read-modify-write of Stash's plugin config that keeps it. Nothing here
-// touches the DOM. index.html loads it before multiView-player.js, as the
-// one global `multiViewQueue`; the tests (test/queue.test.js) require it.
+// tile's slot is in it, the changes made to it, and how they reach Stash's
+// plugin config. Nothing here touches the DOM. The one file runs in three
+// places:
+// - the player (index.html loads it before multiView-player.js) and the
+//   Stash pages (multiView.yml loads it before multiView.js), as the one
+//   global `multiViewQueue`;
+// - Stash's own JavaScript engine, as the plugin's backend (multiView.yml's
+//   `exec`): runPluginOperation applies one change to the stored queue
+//   there, in one request (serve, below);
+// - the tests (test/queue.test.js), which require it.
 (function () {
     'use strict';
 
@@ -69,13 +75,37 @@
     }
 
     // The stored queue read and written over Stash's GraphQL with
-    // `request`, the page's fetch (a fake one in the tests).
+    // `request`, the page's fetch (a fake one in the tests). `change(c)`
+    // asks the backend to make change `c` (see applyChange) and gives its
+    // answer, the queue parsed: {status, items, hit}. It throws when the
+    // backend failed (nothing was written), and throws with `unsupported`
+    // set when Stash didn't run it at all (a Stash without JavaScript
+    // plugins): sendChange then makes the change here instead.
     function configIO(request) {
         const post = body => request('/graphql', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body)
         });
+        let unsupported = false;
         return {
+            async change(c) {
+                if (unsupported) throw Object.assign(new Error('multiView: no backend'), { unsupported: true });
+                const r = await post({
+                    query: 'mutation($args: Map) { runPluginOperation(plugin_id: "multiView", args: $args) }',
+                    variables: { args: { change: JSON.stringify(c) } }
+                });
+                const j = await r.json().catch(() => null);
+                const out = j?.data?.runPluginOperation;
+                if (r.ok && j && !j.errors?.length && out && typeof out.queue === 'string') return answerOf(out);
+                const errors = (j?.errors || []).map(e => String(e.message));
+                const why = errors.join('; ');
+                // Our backend's own failures start with BACKEND_ERROR; anything
+                // else from Stash ("empty exec value" from an install without
+                // the backend) means it didn't run. No answer is a failure.
+                if (!r.ok || !j || errors.some(e => e.startsWith(BACKEND_ERROR))) throw new Error(why || 'multiView: no answer');
+                unsupported = true;
+                throw Object.assign(new Error(why || 'multiView: no backend'), { unsupported: true });
+            },
             async read() {
                 const r = await post({ query: '{ configuration { plugins } }' });
                 return queueFromReply(r.ok, await r.json());
@@ -94,13 +124,13 @@
     // The queue is shared with the Stash scene-list plugin, binge web,
     // binge-iOS, and multiview-ios. Config is authoritative; the cache
     // (localStorage, in the player) is a local copy. The player seeds the
-    // cache from config on load, polls it, and writes its own changes back
-    // to config read-modify-write, so it never clobbers a concurrent change
-    // from another client.
+    // cache from config on load, polls it, and sends its own changes to the
+    // backend, which makes each on the stored queue as it is then, so none
+    // clobbers a concurrent change from another client.
     // `read()` gives the stored queue, and throws when the read failed.
-    // `write(q)` throws when Stash refused it. `cache` has get() and
-    // set(text) for the cache's JSON text.
-    function createStore({ read, write, cache }) {
+    // `write(q)` throws when Stash refused it. `change(c)` is configIO's.
+    // `cache` has get() and set(text) for the cache's JSON text.
+    function createStore({ read, write, change: send, cache }) {
         // Writes in flight: a seed skips while there are any, so it can't
         // put a not-yet-committed config in the cache and revert our own
         // just-made change. `begun` counts every one ever started, so a seed
@@ -119,25 +149,17 @@
             cache.set(JSON.stringify(q));
         }
 
-        // Read-modify-write the stored queue (one pass: read fresh, apply
-        // `mutator` to a copy, write, so a concurrent add elsewhere is
-        // kept). The cache gets the result. `mutator` gives the new queue,
-        // or null to leave it as it is.
-        // Returns 'written', 'skipped' (the mutator gave null: the cache gets
-        // what was read) or 'failed' (the read or the write failed: nothing
-        // is written, and the cache is left as it was).
-        async function mutate(mutator) {
+        // Change `c` (see applyChange) made to the stored queue (sendChange).
+        // The cache gets the queue it left. Gives {status, items, hit}:
+        // status 'written', 'skipped' (it didn't apply: the cache gets the
+        // stored queue) or 'failed' (nothing written, the cache as it was).
+        async function change(c) {
             pending++;
             begun++;
             try {
-                let items;
-                try { items = await read(); }
-                catch { return 'failed'; }
-                const next = mutator(items.slice());
-                if (next === null) { saveCached(items); return 'skipped'; }
-                try { await write(next); } catch { return 'failed'; }
-                saveCached(next);
-                return 'written';
+                const r = await sendChange({ read, write, change: send }, c);
+                if (r.status !== 'failed') saveCached(r.items);
+                return r;
             } finally { pending--; }
         }
 
@@ -158,7 +180,7 @@
             return false;
         }
 
-        return { read, cached, saveCached, mutate, seed, busy: () => pending > 0 };
+        return { read, cached, saveCached, change, seed, busy: () => pending > 0 };
     }
 
     // ── Slots ───────────────────────────────────────────────────────────
@@ -390,14 +412,267 @@
         return { out, slots, backing: newBacking };
     }
 
+    // ── Changes as data ─────────────────────────────────────────────────
+    // A change to the stored queue, as an object that can be sent: {op, ...}.
+    // applyChange makes it on `items` in place and gives `hit`, what it did
+    // (for Undo); null, or {skip: true, why}, when it doesn't apply, and
+    // nothing is written then. Entries in a change are copied, so one entry
+    // put in several places is several entries.
+    const copyOf = x => JSON.parse(JSON.stringify(x));
+    const isFollowing = it => !!it && typeof it === 'object' && !isImageItem(it);
+    const hasImage = (items, id) => items.some(it => isImageItem(it) && String(it.id) === String(id));
+    const imageEntry = id => ({ type: 'image', id: String(id), filter: { performerId: '0' } });
+    function applyChange(items, c) {
+        switch (c && c.op) {
+            // A tile's slot (a slotRef): see the functions above.
+            case 'removeSlot': return removeSlot(items, c.ref);
+            case 'swapSlots': return swapSlots(items, c.a, c.b);
+            case 'writeSlot': return writeSlot(items, c.ref, copyOf(c.entry));
+            case 'writeSlots': { const was = writeSlots(items, c.refs, () => copyOf(c.entry)); return was.length ? was : null; }
+            case 'copySlot': return copySlot(items, c.ref, String(c.scene));
+            case 'insertAfterSlot': return insertAfterSlot(items, c.ref, copyOf(c.entry));
+            case 'appendSlots': return appendSlots(items, c.count, () => copyOf(c.entry));
+            // Every tile off. Gives what was there.
+            case 'clear': return items.length ? { cleared: items.splice(0) } : null;
+            // The queue becomes `items`: only while it is `expect` (its JSON),
+            // when that is given. Undo puts a queue back this way, so not
+            // over a change made since.
+            case 'replace': {
+                if (c.expect != null && JSON.stringify(items) !== c.expect) return null;
+                items.splice(0, items.length, ...withoutNulls(copyOf(c.items || [])));
+                return {};
+            }
+            // A scene on (at the end, as room allows) or off (every tile of
+            // it): `want`. Not when it is so already.
+            case 'toggleScene': {
+                const id = String(c.id);
+                if (c.want === items.includes(id)) return null;
+                if (c.want) { if (items.length >= MAX_TILES) return null; items.push(id); return {}; }
+                for (let k; (k = items.indexOf(id)) >= 0;) items.splice(k, 1);
+                return {};
+            }
+            // The same for an image clip.
+            case 'toggleImage': {
+                if (c.want === hasImage(items, c.id)) return null;
+                if (c.want) { if (items.length >= MAX_TILES) return null; items.push(imageEntry(c.id)); return {}; }
+                for (let k = items.length - 1; k >= 0; k--) if (isImageItem(items[k]) && String(items[k].id) === String(c.id)) items.splice(k, 1);
+                return {};
+            }
+            // The item a list showed at `index` (`item`, its JSON) goes.
+            // Matched by value, not by place alone, so a change elsewhere in
+            // between can't make it take another.
+            case 'removeItem': {
+                const k = JSON.stringify(items[c.index]) === c.item ? c.index : items.findIndex(x => JSON.stringify(x) === c.item);
+                if (k < 0) return null;
+                return { at: k, entry: items.splice(k, 1)[0] };
+            }
+            // Every tile of scene `id` goes.
+            case 'removeScene': {
+                const id = String(c.id), at = [];
+                for (let k = items.length - 1; k >= 0; k--) if (items[k] === id) { items.splice(k, 1); at.unshift(k); }
+                return at.length ? { at } : null;
+            }
+            // Scene `id`'s first tile becomes `entry`, and its others go.
+            case 'replaceScene': {
+                const id = String(c.id);
+                const first = items.indexOf(id);
+                if (first < 0) return null;
+                for (let k = items.length - 1; k > first; k--) if (items[k] === id) items.splice(k, 1);
+                items[first] = copyOf(c.entry);
+                return { at: first };
+            }
+            // `count` tiles: fewer drops the last ones, more adds `entry`s.
+            case 'resize': {
+                const n = Math.max(0, Math.min(MAX_TILES, c.count));
+                if (n === items.length) return null;
+                if (n < items.length) return { dropped: items.splice(n) };
+                const at = items.length;
+                while (items.length < n) items.push(copyOf(c.entry));
+                return { at, k: n - at };
+            }
+            // The Multiview panel's Add or Replace on a Stash list.
+            case 'send': return sendSlots(items, c.how, c.plan);
+            default: throw new Error(`${BACKEND_ERROR} no such change: ${c && c.op}`);
+        }
+    }
+
+    // The Multiview panel's change: `how` 'add' or 'replace', `plan` the
+    // ticked scenes ({ticked: [ids]}) or `count` tiles that follow `item`.
+    // Replace puts them in place of the tiles that follow something (the
+    // ones that show a scene or a clip stay). Its hit has the counts and
+    // `before`, the queue it changed. Skipped with `why`: 'nothingFollows',
+    // 'allOn' or 'wallFull'.
+    function sendSlots(items, how, plan) {
+        const room = MAX_TILES - items.length;
+        const following = items.filter(isFollowing).length;
+        const before = items.slice();   // for Undo
+        const put = out => items.splice(0, items.length, ...out);
+        if (how === 'replace' && !following) return { skip: true, why: 'nothingFollows' };
+        if (plan.ticked) {
+            const fresh = plan.ticked.map(String).filter(id => !items.includes(id));
+            const on = plan.ticked.length - fresh.length;
+            if (!fresh.length) return { skip: true, why: 'allOn' };
+            if (how === 'add') {
+                if (room <= 0) return { skip: true, why: 'wallFull' };
+                const add = fresh.slice(0, room);
+                put([...items, ...add]);
+                return { added: add.length, on, cut: fresh.length - add.length, before };
+            }
+            const out = [];
+            let k = 0;
+            for (const it of items) {
+                if (!isFollowing(it)) out.push(it);
+                else if (k < fresh.length) out.push(fresh[k++]);
+            }
+            while (k < fresh.length && out.length < MAX_TILES) out.push(fresh[k++]);
+            put(out);
+            return { replaced: following, added: k, on, cut: fresh.length - k, before };
+        }
+        if (how === 'add') {
+            if (room <= 0) return { skip: true, why: 'wallFull' };
+            const n = Math.min(plan.count, room);
+            put([...items, ...Array.from({ length: n }, () => copyOf(plan.item))]);
+            return { added: n, before };
+        }
+        put(items.map(it => isFollowing(it) ? copyOf(plan.item) : it));
+        return { replaced: following, before };
+    }
+
+    // The backend's answer as the clients take it. Queue and hit go as JSON
+    // text: Stash's GraphQL would hand objects back with their keys sorted,
+    // and a queue compared by its JSON (Undo's `expect`) would never match.
+    function answerOf(out) {
+        return { status: out.status, items: parseQueue(out.queue), hit: out.hit ? JSON.parse(out.hit) : null };
+    }
+
+    // Change `c` made to the stored queue: by the backend, in one request,
+    // or (a Stash that doesn't run it) read, changed and written here, in
+    // one pass, as before there was a backend. `io` is configIO's.
+    // Gives {status: 'written' | 'skipped' | 'failed', items, hit}: items
+    // is the stored queue it left (the one read, when skipped).
+    async function sendChange(io, c) {
+        if (io.change) {
+            try { return await io.change(c); }
+            catch (e) { if (!e.unsupported) return { status: 'failed', items: null, hit: null }; }
+        }
+        let items;
+        try { items = await io.read(); }
+        catch { return { status: 'failed', items: null, hit: null }; }
+        const work = items.slice();
+        const hit = applyChange(work, c);
+        if (!hit || hit.skip) return { status: 'skipped', items, hit: hit || null };
+        try { await io.write(work); }
+        catch { return { status: 'failed', items: null, hit: null }; }
+        return { status: 'written', items: work, hit };
+    }
+
+    // ── The backend ─────────────────────────────────────────────────────
+    // runPluginOperation(plugin_id: "multiView", args: {change: <JSON>})
+    // runs this file in Stash's own JavaScript engine (multiView.yml's
+    // `exec`). serve reads the stored queue, makes the change, saves it and
+    // gives the queue it left, all in that one request, so clients no longer
+    // read, change and write over each other across the network. A read
+    // that fails throws, and nothing is written.
+    // Stash runs requests side by side and has no lock round its config,
+    // and configurePlugin replaces the plugin's whole config: two changes
+    // could still each read the queue, and the later save drop the other's
+    // change. So a change takes a lock first, `queueLock` in that config
+    // ("<who>@<ms>"), the way Fischer's algorithm does with one register:
+    // only when it's free, then waits LOCK_SETTLE and takes it as its own
+    // only if it still says so (another taking it at the same moment wrote
+    // after). It is let go in the save that makes the change. A lock older
+    // than LOCK_HOLD was left by a change that died, and is free.
+    // `gqlDo(query, variables)` gives the data, and throws when Stash does;
+    // `sleep(ms)` waits; `now()` is the clock.
+    const BACKEND_ERROR = 'multiView:';
+    const READ = '{ configuration { plugins } }';
+    const SAVE = 'mutation($input: Map!) { configurePlugin(plugin_id: "multiView", input: $input) }';
+    const LOCK_SETTLE = 40, LOCK_HOLD = 3000, LOCK_WAIT = 10000;
+    function readStored(gqlDo) {
+        const d = gqlDo(READ, {});
+        const plugins = d && d.configuration && d.configuration.plugins;
+        if (!plugins) throw new Error(`${BACKEND_ERROR} config read failed`);
+        const config = plugins.multiView || {};
+        return { config, items: parseQueue(config.queue) };
+    }
+    function save(gqlDo, config, values) {
+        gqlDo(SAVE, { input: Object.assign({}, config, values) });
+    }
+    function lockHolder(stored, now) {
+        const m = /^(.+)@(\d+)$/.exec(stored.config.queueLock || '');
+        return m && now() - Number(m[2]) < LOCK_HOLD ? m[1] : null;
+    }
+    // `fn(stored, saveAndRelease)` with the lock held: `stored` read once it
+    // was, `saveAndRelease(values)` saves those over it and lets the lock go.
+    function withLock(gqlDo, who, sleep, now, fn) {
+        const until = now() + LOCK_WAIT;
+        while (now() < until) {
+            const seen = readStored(gqlDo);
+            const holder = lockHolder(seen, now);
+            if (holder && holder !== who) { sleep(5 + Math.floor(Math.random() * 20)); continue; }
+            save(gqlDo, seen.config, { queueLock: `${who}@${now()}` });
+            sleep(LOCK_SETTLE);
+            const mine = readStored(gqlDo);
+            if (lockHolder(mine, now) !== who) continue;
+            let let_go = false;
+            try {
+                return fn(mine, values => { save(gqlDo, mine.config, Object.assign({}, values, { queueLock: '' })); let_go = true; });
+            } finally {
+                if (!let_go) {
+                    try { const x = readStored(gqlDo); if (lockHolder(x, now) === who) save(gqlDo, x.config, { queueLock: '' }); }
+                    catch (e) { /* it runs out by itself */ }
+                }
+            }
+        }
+        throw new Error(`${BACKEND_ERROR} the queue stayed busy, so the change was not made`);
+    }
+    function serve(args, gqlDo, who, sleep, now) {
+        sleep = sleep || (() => {});
+        now = now || Date.now;
+        const c = typeof args.change === 'string' ? JSON.parse(args.change) : args.change;
+        const answer = (status, items, hit) => ({ status, queue: JSON.stringify(items), hit: hit ? JSON.stringify(hit) : null });
+        const first = readStored(gqlDo);
+        if (!c) return answer('read', first.items, null);
+        // It doesn't apply to the queue as it is: nothing to lock or save.
+        const trial = applyChange(first.items.slice(), c);
+        if (!trial || trial.skip) return answer('skipped', first.items, trial);
+        return withLock(gqlDo, who, sleep, now, (stored, saveAndRelease) => {
+            const work = stored.items.slice();
+            const hit = applyChange(work, c);
+            if (!hit || hit.skip) { saveAndRelease({}); return answer('skipped', stored.items, hit); }
+            saveAndRelease({ queue: JSON.stringify(work) });
+            return answer('written', work, hit);
+        });
+    }
+    // Stash's side: `input.Args`, `gql.Do`, `util.Sleep`. The answer is
+    // {Output} or {Error}.
+    function serveStash(input, gql) {
+        try {
+            const args = (input && (input.Args || input.args)) || {};
+            const sleep = typeof util !== 'undefined' && util.Sleep ? ms => util.Sleep(ms)
+                : ms => { const t = Date.now() + ms; while (Date.now() < t) { /* no Sleep: wait here */ } };
+            const who = Math.random().toString(36).slice(2) + Date.now().toString(36);
+            return { Output: serve(args, (q, v) => gql.Do(q, v || {}), who, sleep, Date.now) };
+        } catch (e) {
+            const why = String((e && e.message) || e);
+            return { Error: why.startsWith(BACKEND_ERROR) ? why : `${BACKEND_ERROR} ${why}` };
+        }
+    }
+
     const api = Object.freeze({
         MAX_TILES, NONE_KEY_PREFIX,
         isImageItem, isImageKey, imageKey, imageIdOf, fixedKeyOf, sceneOf, copyKey, isNoneKey,
         parseQueue, queueFromReply, checkWriteReply, configIO, createStore,
         slotKey, sameFilter, copyRank, slotRef, slotIndexFor,
         removeSlot, swapSlots, writeSlot, writeSlots, copySlot, insertAfterSlot, appendSlots,
+        applyChange, sendSlots, sendChange, answerOf, serve, serveStash,
         planResolve, planPreserving,
     });
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else globalThis.multiViewQueue = api;
 })();
+
+// In Stash's engine (no window; `input` and `gql` given), this file's last
+// value is the backend's answer.
+typeof window === 'undefined' && typeof input !== 'undefined' && typeof gql !== 'undefined'
+    ? multiViewQueue.serveStash(input, gql) : undefined;
