@@ -4,12 +4,13 @@
    here so any host-provided overrides via window.parent CSS (or future
    Refract iframe injection) flow into the player consistently.
 
-   Vanilla install: every var resolves to its hardcoded fallback (the
-   exact values multiview shipped before token introduction). */
+   Vanilla install: every var resolves to its fallback: Multiview's
+   purple accent (#a855f7, Refract's and the app's; orange until 3.19.1)
+   and Refract's frosted look. */
 :root {
-    --mv-accent:           var(--accent, #f97316);
-    --mv-accent-hover:     var(--accent-bright, #ea6c0a);
-    --mv-accent-tint:      var(--accent-tint, rgba(249, 115, 22, 0.2));
+    --mv-accent:           var(--accent, #a855f7);
+    --mv-accent-hover:     var(--accent-bright, #c084fc);
+    --mv-accent-tint:      var(--accent-tint, rgba(168, 85, 247, 0.12));
     --mv-bg:               #0a0a0a;
     --mv-cell-bg:          #111;
     --mv-chrome-bg:        #1a1a1a;
@@ -18,7 +19,7 @@
     --mv-text:             #e0e0e0;
     --mv-text-muted:       #888;
     --mv-overlay-bg:       rgba(0, 0, 0, 0.65);
-    --mv-accent-rgb:       var(--accent-rgb, 249, 115, 22);
+    --mv-accent-rgb:       var(--accent-rgb, 168, 85, 247);
 
     /* Refract's look, for every install (decided 2026-12-12: "make
        multiview use the refract appearance all the time"). One frosted
