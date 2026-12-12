@@ -2710,18 +2710,21 @@
     async function incrementO(id) {
         if (scenes[id]?.noFile) return;
         const image = isImageKey(id);
-        const field = image ? 'imageIncrementO' : 'sceneIncrementO';
+        // A scene's O is sceneAddO (Stash deprecates sceneIncrementO); a
+        // clip's is still a plain counter.
+        const field = image ? 'imageIncrementO' : 'sceneAddO';
         try {
             const res = await fetch('/graphql', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    query: `mutation IncrementO($id: ID!) { ${field}(id: $id) }`,
+                    query: `mutation IncrementO($id: ID!) { ${field}(id: $id)${image ? '' : ' { count }'} }`,
                     variables: { id: image ? imageIdOf(id) : sceneOf(id) }
                 })
             });
             const data = await res.json();
-            const newCount = data?.data?.[field];
+            const got = data?.data?.[field];
+            const newCount = image ? got : got?.count;
             if (newCount != null && scenes[id]) {
                 scenes[id].oCount = newCount;
                 for (const c of cellsOfScene(sceneOf(id))) {
